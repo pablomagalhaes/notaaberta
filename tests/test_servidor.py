@@ -177,7 +177,7 @@ def test_motor_compilado_e_o_commit_registrado_na_portaria_cotec_342():
     """Art. 2º, § 1º, I, b da Portaria Cotec nº 342/2026: o commit da versão publicada. Motor de outro commit
     sem paridade nova seria um número que a Receita não autorizou."""
     docker = (AQUI / "Dockerfile").read_text(encoding="utf-8")
-    assert "ARG RTC_COMMIT=150cccbe414d4a5edea703e4f7a424af5aa222c7" in docker
+    assert "ARG RTC_COMMIT=354241487cc78173aa4836084b4a29c4da29d353" in docker
 
 
 def _rpc(url, corpo):

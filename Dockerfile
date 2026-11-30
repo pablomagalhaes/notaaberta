@@ -8,11 +8,13 @@
 #
 #   docker build -t nota-aberta .
 #   docker run --rm -p 8080:8080 --read-only --tmpfs /tmp nota-aberta
-FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS motor
+# Java 25: exigido pelo motor a partir da 1.7.0 (Spring Boot 4.1.2).
+FROM maven:3.9-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS motor
 ARG RTC_REPO=https://github.com/ReceitaFederal/calculadora-rtc-regime-regular.git
-# Commit registrado na Portaria Cotec nº 342/2026 (DOU de 13/11/2026, art. 2º, § 1º, I, b) como a versão
-# inicial publicada (1.6.1). Trocar por outro exige rodar a paridade; tests/ confere o valor.
-ARG RTC_COMMIT=150cccbe414d4a5edea703e4f7a424af5aa222c7
+# Release 1.7.3 (tag 1.7.3, 26/11/2026, banco V0074). A versão inicial registrada na Portaria Cotec nº 342/2026
+# era a 1.6.1 (150cccbe414d4a5edea703e4f7a424af5aa222c7). Trocar por outro exige rodar a paridade
+# (RTC_MOTOR_REAL=http://127.0.0.1:8081 pytest tests/); tests/ confere o valor.
+ARG RTC_COMMIT=354241487cc78173aa4836084b4a29c4da29d353
 WORKDIR /src
 RUN git init -q . && git remote add origin "$RTC_REPO" \
  && git fetch -q --depth 1 origin "$RTC_COMMIT" && git checkout -q FETCH_HEAD \
@@ -40,14 +42,15 @@ RUN git init -q . && git remote add origin "$DANFSE_REPO" \
  && test "$(git rev-parse HEAD)" = "$DANFSE_COMMIT" \
  && CGO_ENABLED=0 go build -o /src/danfse-service ./cmd/danfse
 
-FROM eclipse-temurin:21-jre-noble@sha256:0d57a8e90c2bb844c5a8e1b2b71e11eff06dad7edcfd803cd21ed4ae203b2515
+FROM eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv tzdata \
  && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+# -XX:-UseBASE64Intrinsics: mitigação do aviso de segurança do OpenJDK de 17/11/2026 (motor 1.7.1).
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 \
     RTC_JAR=/rtc/motor.jar RTC_DIR=/rtc RTC_DANFSE=/rtc/danfse-service TZ=America/Sao_Paulo \
-    RTC_JAVA_OPTS="-XX:+UseSerialGC -Xmx160m -Xss512k -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=/tmp -Dorg.sqlite.lib.path=/rtc/native -Dorg.sqlite.lib.name=libsqlitejdbc.so"
+    RTC_JAVA_OPTS="-XX:-UseBASE64Intrinsics -XX:+UseSerialGC -Xmx160m -Xss512k -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=/tmp -Dorg.sqlite.lib.path=/rtc/native -Dorg.sqlite.lib.name=libsqlitejdbc.so"
 COPY --from=motor /src/motor.jar /rtc/motor.jar
 COPY --from=motor /src/calculadora/db/calculadora-pro.db /rtc/calculadora/db/calculadora-pro.db
 COPY --from=motor /src/native/libsqlitejdbc.so /rtc/native/libsqlitejdbc.so

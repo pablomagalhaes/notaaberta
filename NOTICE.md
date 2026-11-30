@@ -15,7 +15,7 @@ abaixo: o `Dockerfile` baixa e compila cada um no commit fixado, e cada um segue
 
 | componente | de quem | licença | como entra |
 |---|---|---|---|
-| Calculadora de Tributos - Regime Regular 1.6.1 (`github.com/ReceitaFederal/calculadora-rtc-regime-regular`, commit `150cccbe414d4a5edea703e4f7a424af5aa222c7`) | Receita Federal do Brasil | MIT | compilado sem alteração no build; a licença dela vai na imagem em `/rtc/LICENSE-receita-federal` |
+| Calculadora de Tributos - Regime Regular 1.7.3 (`github.com/ReceitaFederal/calculadora-rtc-regime-regular`, tag `1.7.3`, commit `354241487cc78173aa4836084b4a29c4da29d353`; a versão inicial registrada na Portaria Cotec 342/2026 é a 1.6.1, commit `150cccbe414d4a5edea703e4f7a424af5aa222c7`) | Receita Federal do Brasil | MIT | compilado sem alteração no build; a licença dela vai na imagem em `/rtc/LICENSE-receita-federal` |
 
 ## Código portado
 

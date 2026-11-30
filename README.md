@@ -11,7 +11,7 @@ e SaaS com várias empresas.
 CBS · IBS estadual · IBS municipal · Imposto Seletivo (LC 214/2025)
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-0f6b4f)](LICENSE)
-[![Motor oficial da Receita](https://img.shields.io/badge/motor-Receita%20Federal%201.6.1-0f6b4f)](https://github.com/ReceitaFederal/calculadora-rtc-regime-regular)
+[![Motor oficial da Receita](https://img.shields.io/badge/motor-Receita%20Federal%201.7.3-0f6b4f)](https://github.com/ReceitaFederal/calculadora-rtc-regime-regular)
 [![Portaria Cotec 342/2026](https://img.shields.io/badge/vers%C3%A3o-conferida%20na%20Portaria%20342%2F2026-0f6b4f)](https://www.in.gov.br/web/dou/-/portaria-cotec-n-342-de-12-de-novembro-de-2026-744398356)
 [![MCP](https://img.shields.io/badge/MCP-4%20ferramentas-0f6b4f)](#mcp-para-agentes-de-ia)
 [![Fork de nota-aberta](https://img.shields.io/badge/fork%20de-thiagopatzdorf%2Fnota--aberta-0f6b4f)](https://github.com/thiagopatzdorf/nota-aberta)
@@ -185,7 +185,7 @@ seria uma segunda cópia da regra fiscal, e ela divergiria da oficial na primeir
 
 ## Roteiro
 
-- [x] Calculadora pública com o motor oficial (Regime Regular 1.6.1)
+- [x] Calculadora pública com o motor oficial (Regime Regular 1.6.1; 1.7.3 com banco V0074 desde 30/11)
 - [x] API e MCP
 - [x] DANFSe: PDF oficial da NFS-e a partir do XML (serviço em Go da Receita, ~0,3 s por nota)
 - [x] Emissor de NFS-e nacional: contas com Google, certificado cifrado, cota, painel, API e MCP

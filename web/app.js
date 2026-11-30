@@ -195,9 +195,14 @@ function mostrar(res, operacao) {
         ${linhaTributo("IBS estadual", g.gIBSUF, "pIBSUF", "vIBSUF")}
         ${linhaTributo("IBS municipal", g.gIBSMun, "pIBSMun", "vIBSMun")}
         </tbody></table><p class="dica">Base de cálculo: ${brl(g.vBC)}</p>`;
-      const mem = g.gCBS && g.gCBS.memoriaCalculo;
-      if (mem) html += `<details><summary>Memória de cálculo (texto do motor)</summary><p>${esc(mem)}</p></details>`;
     }
+    // Motor 1.7.0+: memória em tribCalc.IBSCBS.memoriaCalculo {cbs, ibsUF, ibsMun}, presente até sem gIBSCBS
+    // (ex.: imunidade). Até a 1.6.x ela vinha em gCBS.memoriaCalculo.
+    const memNova = o.tribCalc && o.tribCalc.IBSCBS && o.tribCalc.IBSCBS.memoriaCalculo;
+    const memVelha = g && g.gCBS && g.gCBS.memoriaCalculo;
+    const memorias = memNova ? [["CBS", memNova.cbs], ["IBS estadual", memNova.ibsUF], ["IBS municipal", memNova.ibsMun]].filter(([, t]) => t)
+      : memVelha ? [["CBS", memVelha]] : [];
+    if (memorias.length) html += `<details><summary>Memória de cálculo (texto do motor)</summary>${memorias.map(([n, t]) => `<p><strong>${n}:</strong> ${esc(t)}</p>`).join("")}</details>`;
     for (const e of o.erros || []) html += `<p class="erro"><strong>${esc(e.code)}</strong> ${esc(e.title)}: ${esc(e.detail)}</p>`;
     html += "</article>";
   }
