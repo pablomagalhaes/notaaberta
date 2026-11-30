@@ -1,0 +1,55 @@
+/* Painel do admin: usa as variáveis do estilo.css. */
+body.admin .caixa { max-width: 1180px; }
+.entrar { max-width: 420px; margin: 48px auto; }
+.pilha { display: grid; gap: 12px; }
+.numeros-admin { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.kpi { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px 16px;
+  display: grid; gap: 2px; }
+.kpi strong { font-size: 1.7rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.kpi-t { font-size: .82rem; color: var(--suave); }
+.kpi-s { font-size: .8rem; color: var(--suave); }
+.kpi.alerta { border-color: var(--erro); }
+.kpi.alerta strong { color: var(--erro); }
+.grafico { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; align-items: end; height: 140px;
+  border-bottom: 1px solid var(--borda); padding-bottom: 2px; }
+.barra-dia { height: 100%; display: flex; flex-direction: column-reverse; min-width: 0; }
+.barra-dia span { display: block; width: 100%; }
+.barra-dia .ok { background: var(--marca); border-radius: 0 0 3px 3px; }
+.barra-dia .er { background: var(--erro); border-radius: 3px 3px 0 0; }
+.barra-dia:hover .ok { filter: brightness(1.2); }
+.leg-er { color: var(--erro); }
+.titulo-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.titulo-linha h2 { margin: 0; }
+.titulo-linha input { max-width: 320px; }
+.rolar { overflow-x: auto; }
+.tabela { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.tabela th, .tabela td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+.tabela th { font-weight: 600; color: var(--suave); font-size: .8rem; white-space: nowrap; }
+.tabela .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tabela tr.suspensa td { opacity: .65; }
+.tem-erro { color: var(--erro); }
+.selo-er { font-size: .72rem; color: var(--erro); border: 1px solid var(--erro); border-radius: 99px; padding: 1px 8px; }
+.detalhe { width: min(980px, 94vw); max-height: 88vh; border: 1px solid var(--borda); border-radius: var(--raio);
+  background: var(--fundo); color: var(--texto); padding: 24px; }
+.detalhe::backdrop { background: rgb(0 0 0 / .45); }
+.detalhe h3 { margin-top: 22px; }
+.fechar { position: sticky; top: 0; display: flex; justify-content: flex-end; margin: -8px -8px 0 0; }
+button.perigo { background: var(--erro); color: #fff; border-color: var(--erro); }
+@media (max-width: 760px) { .numeros-admin { grid-template-columns: repeat(2, 1fr); } }
+/* painel do cliente: entrar/criar conta, uso e webhook */
+.entrar-caixa { max-width: 440px; margin: 40px auto; }
+.abas { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--borda); }
+.aba { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--suave);
+  padding: 8px 12px; font: inherit; cursor: pointer; margin-bottom: -1px; }
+.aba.ativa { color: var(--texto); border-bottom-color: var(--marca); font-weight: 600; }
+.ou { display: flex; align-items: center; gap: 10px; color: var(--suave); font-size: .85rem; margin: 18px 0 12px; }
+.ou::before, .ou::after { content: ""; flex: 1; border-top: 1px solid var(--borda); }
+.largo-total { display: block; text-align: center; }
+.uso-kpis { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 14px; }
+.uso-kpis div { display: grid; }
+.uso-kpis strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.uso-kpis span { font-size: .82rem; color: var(--suave); }
+#f-chave select { width: auto; max-width: 280px; }
+#f-webhook input { flex: 1; min-width: 240px; }
+.chave-escopo { font-size: .8rem; color: var(--suave); }
+#uso h3, #webhook h3 { margin-top: 22px; }

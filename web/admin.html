@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Nota Aberta</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="admin.css">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+</head>
+<body class="admin">
+<header class="barra">
+  <div class="caixa nav"><a class="marca" href="/admin">Nota Aberta · admin</a>
+    <span class="nav-links"><span id="quem"></span><button type="button" class="secundario mini" id="sair" hidden>Sair</button></span></div>
+</header>
+<main class="caixa">
+  <section id="fora" class="cartao entrar" hidden>
+    <h2>Entrar no admin</h2>
+    <form id="f-entrar" class="pilha">
+      <label>Usuário <input name="usuario" autocomplete="username" required autocapitalize="off" spellcheck="false"></label>
+      <label>Senha <input name="senha" type="password" autocomplete="current-password" required></label>
+      <div class="acoes"><button type="submit">Entrar</button><span class="dica" id="r-entrar"></span></div>
+    </form>
+    <p class="dica">O admin é criado na VPS: <code>docker compose exec nota-aberta /venv/bin/python admin.py criar SEU_USUARIO</code></p>
+  </section>
+
+  <div id="dentro" hidden>
+    <section class="numeros-admin" id="kpis"></section>
+
+    <section class="cartao">
+      <h2>Chamadas à API · últimos 30 dias</h2>
+      <div id="grafico" class="grafico" role="img"></div>
+      <p class="dica" id="grafico-legenda"></p>
+    </section>
+
+    <section class="cartao">
+      <div class="titulo-linha"><h2>Contas</h2>
+        <input type="search" id="busca" placeholder="Buscar por e-mail ou nome" aria-label="Buscar conta"></div>
+      <div class="rolar"><table class="tabela" id="contas">
+        <thead><tr><th>Conta</th><th>Entrada</th><th class="num">Empresas</th><th class="num">Chaves</th>
+          <th class="num">Chamadas 7d</th><th class="num">Erros 7d</th><th class="num">Notas no mês</th><th>Último uso</th><th></th></tr></thead>
+        <tbody></tbody></table></div>
+    </section>
+
+    <section class="cartao">
+      <h2>Operações mais usadas · 7 dias</h2>
+      <div class="rolar"><table class="tabela" id="rotas"><thead><tr><th>Operação</th><th class="num">Chamadas</th><th class="num">Erros</th></tr></thead><tbody></tbody></table></div>
+    </section>
+  </div>
+
+  <dialog id="detalhe" class="detalhe">
+    <form method="dialog" class="fechar"><button class="secundario mini" aria-label="Fechar">Fechar</button></form>
+    <div id="detalhe-corpo"></div>
+  </dialog>
+</main>
+<script src="admin.js"></script>
+</body>
+</html>

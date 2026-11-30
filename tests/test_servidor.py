@@ -104,9 +104,21 @@ def test_corpo_acima_do_teto_volta_413_sem_ler_nem_repassar(porta):
 def test_teto_por_ip_corta_no_pedido_seguinte_ao_limite(porta, monkeypatch):
     monkeypatch.setattr(servidor, "TETO", servidor.Teto(2))
     url = porta + "/api/calculadora/dados-abertos/ufs"
-    cab = {"CF-Connecting-IP": "203.0.113.9"}
+    cab = {"X-Forwarded-For": "203.0.113.9"}  # o teste chega de 127.0.0.1, como um proxy local
     assert [_req(url, cab=cab)[0] for _ in range(3)] == [200, 200, 429]
-    assert _req(url, cab={"CF-Connecting-IP": "203.0.113.10"})[0] == 200
+    assert _req(url, cab={"X-Forwarded-For": "203.0.113.10"})[0] == 200
+
+
+def test_ip_do_cliente_so_confia_em_cabecalho_de_proxy_quando_vem_de_rede_interna():
+    f = servidor.ip_do_cliente
+    assert f("172.18.0.5", {"X-Forwarded-For": "203.0.113.9"}, {}) == "203.0.113.9"  # Caddy na rede Docker
+    assert f("172.18.0.5", {"X-Forwarded-For": "1.1.1.1, 203.0.113.9"}, {}) == "203.0.113.9"  # último = do proxy
+    assert f("93.184.216.34", {"X-Forwarded-For": "203.0.113.9"}, {}) == "93.184.216.34"  # direto da internet: ignora
+    assert f("93.184.216.34", {"CF-Connecting-IP": "203.0.113.9"}, {}) == "93.184.216.34"
+    assert f("172.18.0.5", {"CF-Connecting-IP": "203.0.113.9"}, {}) == "172.18.0.5"  # sem configurar, ignora CF
+    env = {"NOTA_IP_CABECALHO": "CF-Connecting-IP"}
+    assert f("172.18.0.5", {"CF-Connecting-IP": "203.0.113.9"}, env) == "203.0.113.9"
+    assert f("172.18.0.5", {"X-Forwarded-For": "lixo"}, {}) == "172.18.0.5"
 
 
 def test_teto_reabre_depois_de_um_minuto():

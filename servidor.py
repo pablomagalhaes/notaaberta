@@ -16,6 +16,7 @@ Só biblioteca padrão: a imagem já carrega uma JVM, não precisa de mais nada.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -166,6 +167,28 @@ def permitida(metodo: str, caminho_api: str) -> bool:
     return any(m == metodo and r.match(caminho_api) for m, r in PERMITIDAS)
 
 
+def ip_do_cliente(par: str, cab, env) -> str:
+    """IP de quem pediu, para teto e trava de login.
+
+    Cabeçalho de proxy só vale quando o pedido chegou de um endereço privado (o proxy da própria máquina ou da rede
+    Docker): vindo direto da internet, `X-Forwarded-For` ou `CF-Connecting-IP` seriam inventados por quem pede.
+    - `NOTA_IP_CABECALHO=CF-Connecting-IP` com Cloudflare na frente (o Caddy repassa o cabeçalho dela);
+    - padrão: o último item de `X-Forwarded-For`, que é o que o proxy local (Caddy, nginx) acrescentou."""
+    par = (par or "").strip()
+    try:
+        interno = ipaddress.ip_address(par).is_private or ipaddress.ip_address(par).is_loopback
+    except ValueError:
+        interno = False
+    if interno:
+        nome = (env.get("NOTA_IP_CABECALHO") or "X-Forwarded-For").strip()
+        valor = (cab.get(nome) or "").split(",")[-1].strip()
+        try:
+            return str(ipaddress.ip_address(valor))
+        except ValueError:
+            pass
+    return par or "?"
+
+
 class Teto:
     """Janela de 60 s por IP. Em memória: um pod só, e reiniciar zera (aceitável para um teto)."""
 
@@ -191,6 +214,7 @@ TETO = Teto(TETO_POR_MINUTO)
 CONTA = None  # conta_web.Conta quando o servidor tem banco e segredo (montar_conta); sem eles, só a calculadora
 USO = None  # uso.Uso quando há banco e segredo (montar_uso): o painel de uso em /operacao
 ROTAS_CONTA = ("/entrar/", "/sair", "/conta/")
+ADMIN = None  # admin_web.Admin quando a conta está ligada
 
 
 def montar_conta(env: dict | None = None):
@@ -282,7 +306,7 @@ class Porta(BaseHTTPRequestHandler):
             sys.stderr.write(f"painel de uso: {type(e).__name__}\n")
 
     def _ip(self) -> str:
-        return (self.headers.get("CF-Connecting-IP") or self.client_address[0] or "?").strip()
+        return ip_do_cliente(self.client_address[0] if self.client_address else "", self.headers, os.environ)
 
     def _enviar(self, status: int, corpo: bytes, tipo: str, extra: dict | None = None):
         self.send_response(status)
@@ -317,6 +341,10 @@ class Porta(BaseHTTPRequestHandler):
             return self._repassar()
         if caminho.startswith(ROTAS_CONTA):
             return self._conta()
+        if caminho == "/admin":
+            return self._estatico("/admin.html")
+        if caminho.startswith("/admin/"):
+            return self._conta(ADMIN)
         if caminho in ("/operacao", "/operacao/stats.json"):
             return self._operacao(caminho)
         return self._estatico(caminho)
@@ -329,6 +357,8 @@ class Porta(BaseHTTPRequestHandler):
             return self._mcp()
         if caminho.startswith(ROTAS_CONTA):
             return self._conta()
+        if caminho.startswith("/admin/"):
+            return self._conta(ADMIN)
         self._json(405, {"erro": "método não permitido"})
 
     def do_DELETE(self):
@@ -346,8 +376,9 @@ class Porta(BaseHTTPRequestHandler):
             return self._conta()
         self._json(405, {"erro": "método não permitido"})
 
-    def _conta(self):
-        if CONTA is None:
+    def _conta(self, alvo=None):
+        alvo = alvo or CONTA
+        if alvo is None or CONTA is None:
             return self._json(503, {"erro": {"codigo": "conta_desligada", "mensagem": "cadastro e emissão ainda não estão ligados neste servidor"}})
         if not TETO.aceita(self._ip()):
             return self._json(429, {"erro": f"mais de {TETO.por_minuto} pedidos por minuto deste IP"})
@@ -360,7 +391,8 @@ class Porta(BaseHTTPRequestHandler):
         corpo = self.rfile.read(n) if n else b""
         caminho, _, consulta = self.path.partition("?")
         cab = {k.lower(): v for k, v in self.headers.items()}
-        r = CONTA.tratar(self.command, caminho, consulta, cab, corpo)
+        cab["x-ip-cliente"] = self._ip()  # sempre o do servidor: o cabeçalho que vier de fora é sobrescrito
+        r = alvo.tratar(self.command, caminho, consulta, cab, corpo)
         self.send_response(r.status)
         for c in r.cookies:
             self.send_header("Set-Cookie", c)
@@ -567,11 +599,13 @@ def vigiar(motor: subprocess.Popen, servidor: ThreadingHTTPServer) -> None:
 
 
 def main() -> int:
-    global CONTA, USO
+    global CONTA, USO, ADMIN
     danfse = subir_danfse()
     CONTA = montar_conta()
     if CONTA is not None:
         CONTA.webhooks.iniciar()  # entregador de webhooks (retoma as entregas pendentes do banco)
+        import admin_web
+        ADMIN = admin_web.Admin(CONTA.c, CONTA.webhooks)
     USO = montar_uso()
     motor = subir_motor()
     servidor = ServidorFila(("0.0.0.0", PORTA), Porta)

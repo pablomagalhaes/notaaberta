@@ -243,18 +243,79 @@ async function cancelar(eid, nid, numero) {
   notas(eid);
 }
 
+const quando = (iso) => {
+  if (!iso) return "nunca";
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 90) return "agora";
+  if (s < 3600) return `há ${Math.round(s / 60)} min`;
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+  return new Date(iso).toLocaleDateString("pt-BR");
+};
+
 function chaves(eu) {
-  $("#chaves").innerHTML = eu.chaves.length ? `<ul class="lista">${eu.chaves.map((c) => `<li><code>${esc(c.prefixo)}…</code> ${esc(c.nome)} <button type="button" class="secundario mini" data-p="${esc(c.prefixo)}">Revogar</button></li>`).join("")}</ul>` : "";
-  document.querySelectorAll("#chaves [data-p]").forEach((b) => { b.onclick = async () => { await api("DELETE", `/conta/chaves/${b.dataset.p}`); carregar(); }; });
+  const razao = Object.fromEntries(eu.empresas.map((e) => [e.id, e.razao]));
+  $("#chaves").innerHTML = eu.chaves.length ? `<ul class="lista">${eu.chaves.map((c) => `<li><code>${esc(c.prefixo)}…</code> ${esc(c.nome)}
+    <span class="chave-escopo">· ${c.empresa_id ? `só ${esc(razao[c.empresa_id] || c.empresa_id)}` : "conta inteira"} · usada ${esc(quando(c.ultimo_uso))}</span>
+    <button type="button" class="secundario mini" data-p="${esc(c.prefixo)}" data-n="${esc(c.nome)}">Revogar</button></li>`).join("")}</ul>` : "";
+  document.querySelectorAll("#chaves [data-p]").forEach((b) => { b.onclick = async () => {
+    if (!confirm(`Revogar a chave "${b.dataset.n}"? O sistema que usa esta chave para de funcionar na hora.`)) return;
+    await api("DELETE", `/conta/chaves/${b.dataset.p}`); carregar(); }; });
+  const sel = $("#f-chave").empresa_id, atual = sel.value;
+  sel.innerHTML = '<option value="">Vale para a conta inteira</option>' + eu.empresas.map((e) => `<option value="${esc(e.id)}">Só ${esc(e.razao)}</option>`).join("");
+  sel.value = atual;
+}
+
+async function uso() {
+  let u;
+  try { u = await api("GET", `/conta/uso?dias=${$("#uso-dias").value}`); } catch (e) { return; }
+  const nn = (v) => Number(v || 0).toLocaleString("pt-BR");
+  const total = u.por_dia.reduce((s, d) => s + d.chamadas, 0), erros = u.por_dia.reduce((s, d) => s + d.erros, 0);
+  const emitidas = u.notas_do_mes.reduce((s, e) => s + e.producao, 0), teste = u.notas_do_mes.reduce((s, e) => s + e.teste, 0);
+  $("#uso-kpis").innerHTML = `<div><strong>${nn(total)}</strong><span>chamadas em ${u.dias} dias</span></div>
+    <div><strong class="${erros ? "tem-erro" : ""}">${nn(erros)}</strong><span>com erro${total ? ` (${((erros / total) * 100).toFixed(1)}%)` : ""}</span></div>
+    <div><strong>${nn(emitidas)}</strong><span>notas com valor fiscal no mês</span></div>
+    <div><strong>${nn(teste)}</strong><span>notas de teste no mês</span></div>`;
+  const mapa = Object.fromEntries(u.por_dia.map((d) => [d.dia, d])), serie = [];
+  for (let i = u.dias - 1; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 864e5).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    serie.push(mapa[d] || { dia: d, chamadas: 0, erros: 0 });
+  }
+  const max = Math.max(1, ...serie.map((d) => d.chamadas)), g = $("#uso-grafico");
+  g.style.gridTemplateColumns = `repeat(${serie.length}, 1fr)`;  // CSSOM: a CSP permite
+  g.innerHTML = serie.map((d) => { const h = (d.chamadas / max) * 100, he = d.chamadas ? (d.erros / d.chamadas) * h : 0;
+    return `<div class="barra-dia" title="${d.dia.split("-").reverse().join("/")}: ${nn(d.chamadas)} chamada(s), ${nn(d.erros)} erro(s)"><span class="ok" data-h="${h - he}"></span><span class="er" data-h="${he}"></span></div>`; }).join("");
+  g.querySelectorAll("[data-h]").forEach((x) => { x.style.height = `${x.dataset.h}%`; });  // CSP: sem style="" no HTML
+  g.setAttribute("aria-label", `${nn(total)} chamadas em ${u.dias} dias`);
+  $("#uso-chaves tbody").innerHTML = u.por_chave.map((k) => `<tr><td><code>${esc(k.chave === "painel" ? "painel" : k.chave + "…")}</code> ${esc(k.nome)}</td>
+    <td class="num">${nn(k.chamadas)}</td><td class="num${k.erros ? " tem-erro" : ""}">${nn(k.erros)}</td><td>${esc(quando(k.ultimo))}</td></tr>`).join("")
+    || '<tr><td colspan="4" class="dica">Nenhuma chamada no período.</td></tr>';
+  $("#uso-rotas tbody").innerHTML = u.por_rota.map((r) => `<tr><td><code>${esc(r.rota)}</code></td><td class="num">${nn(r.chamadas)}</td>
+    <td class="num${r.erros ? " tem-erro" : ""}">${nn(r.erros)}</td></tr>`).join("") || '<tr><td colspan="3" class="dica">Nenhuma chamada no período.</td></tr>';
+  $("#uso-notas tbody").innerHTML = u.notas_do_mes.map((e) => `<tr><td>${esc(e.razao)}</td><td class="num">${nn(e.producao)}</td><td class="num">${nn(e.teste)}</td>
+    <td class="num${e.recusadas ? " tem-erro" : ""}">${nn(e.recusadas)}</td><td class="num">${nn(e.canceladas)}</td></tr>`).join("")
+    || '<tr><td colspan="5" class="dica">Nenhuma empresa ainda.</td></tr>';
+  webhook(u.webhook);
+}
+
+function webhook(w) {
+  const tem = Boolean(w && w.webhook), f = $("#f-webhook");
+  if (tem && document.activeElement !== f.url) f.url.value = w.webhook.url;
+  $("#b-wh-teste").hidden = !tem; $("#b-wh-apagar").hidden = !tem;
+  const t = $("#wh-entregas"); t.hidden = !(tem && w.entregas.length);
+  $("tbody", t).innerHTML = (w?.entregas || []).map((e) => `<tr><td>${esc(quando(e.criado))}</td><td><code>${esc(e.evento)}</code></td>
+    <td class="num">${e.tentativas}</td><td class="${e.ok ? "" : "tem-erro"}">${e.ok ? `entregue (HTTP ${e.status_http})` : e.pendente ? "tentando de novo" : `falhou (${e.status_http ? "HTTP " + e.status_http : "sem resposta"})`}</td></tr>`).join("");
 }
 
 async function carregar() {
   try { EU = await api("GET", "/conta/eu"); } catch (e) {
-    if (e.status === 401) { $("#fora").hidden = false; $("#dentro").hidden = true; return; }
-    $("#fora").hidden = false; $("#fora").querySelector("p").textContent = e.message; return;
+    $("#fora").hidden = false; $("#dentro").hidden = true; $("#quem").textContent = "";
+    $("#link-sair").hidden = true;
+    $("#fora-erro").textContent = e.status === 401 ? "" : e.message;
+    api("GET", "/conta/planos").then((p) => { $("#google-caixa").hidden = !p.login_google; }).catch(() => {});
+    return;
   }
   const { planos } = await api("GET", "/conta/planos");
-  $("#fora").hidden = true; $("#dentro").hidden = false;
+  $("#fora").hidden = true; $("#dentro").hidden = false; $("#link-sair").hidden = false;
   $("#quem").textContent = EU.usuario.email;
   const amb = $("#ambiente");
   amb.hidden = false;
@@ -266,6 +327,8 @@ async function carregar() {
   if (!EU.producao) $('#f-emitir input[value="teste"]').checked = true;
   marcarAmbiente();
   plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU);
+  $("#senha-caixa").hidden = EU.usuario.via !== "senha";
+  uso();
 }
 
 $("#f-emitir").onsubmit = async (ev) => {
@@ -338,9 +401,61 @@ $("#f-empresa").onsubmit = async (ev) => {
 
 $("#f-chave").onsubmit = async (ev) => {
   ev.preventDefault();
-  const r = await api("POST", "/conta/chaves", { nome: ev.target.nome.value });
+  const f = ev.target;
+  const r = await api("POST", "/conta/chaves", { nome: f.nome.value, empresa_id: f.empresa_id.value || undefined });
   const p = $("#chave-nova"); p.hidden = false; p.textContent = `Sua chave: ${r.chave} (${r.aviso})`;
-  ev.target.reset(); carregar();
+  f.nome.value = ""; carregar();
+};
+
+// ---------------------------------------------------------------- entrar / criar conta
+function modoLogin(modo) {
+  const f = $("#f-login");
+  f.dataset.modo = modo;
+  document.querySelectorAll(".aba").forEach((a) => { const on = a.dataset.aba === modo; a.classList.toggle("ativa", on); a.setAttribute("aria-selected", on); });
+  f.querySelectorAll(".so-cadastro").forEach((x) => { x.hidden = modo !== "cadastro"; });
+  f.senha.autocomplete = modo === "cadastro" ? "new-password" : "current-password";
+  $("#b-login").textContent = modo === "cadastro" ? "Criar conta" : "Entrar";
+  $("#r-login").textContent = "";
+}
+document.querySelectorAll(".aba").forEach((a) => { a.onclick = () => modoLogin(a.dataset.aba); });
+if (location.hash === "#criar-conta") modoLogin("cadastro");
+$("#f-login").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, cadastro = f.dataset.modo === "cadastro";
+  $("#r-login").textContent = cadastro ? "Criando…" : "Entrando…";
+  try {
+    await api("POST", cadastro ? "/entrar/cadastro" : "/entrar/senha", { email: f.email.value, senha: f.senha.value, nome: f.nome.value });
+    f.reset(); $("#r-login").textContent = ""; carregar();
+  } catch (e) { $("#r-login").textContent = e.message; }
+};
+
+// ---------------------------------------------------------------- uso, webhook e senha
+$("#uso-dias").onchange = uso;
+$("#f-webhook").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("PUT", "/conta/webhook", { url: ev.target.url.value });
+    const p = $("#wh-segredo"); p.hidden = false;
+    p.textContent = `Segredo da assinatura: ${r.segredo} (guarde agora: ele não aparece de novo)`;
+    $("#r-webhook").textContent = "URL salva."; uso();
+  } catch (e) { $("#r-webhook").textContent = e.message; }
+};
+$("#b-wh-teste").onclick = async () => {
+  $("#r-webhook").textContent = "Enviando…";
+  try {
+    const r = await api("POST", "/conta/webhook/teste");
+    $("#r-webhook").textContent = r.ok ? `Seu sistema respondeu ${r.status_http}.` : `Seu sistema não respondeu 2xx (${r.status_http ? "HTTP " + r.status_http : r.resposta}).`;
+    uso();
+  } catch (e) { $("#r-webhook").textContent = e.message; }
+};
+$("#b-wh-apagar").onclick = async () => {
+  if (!confirm("Apagar o webhook? Seu sistema deixa de receber os avisos.")) return;
+  await api("DELETE", "/conta/webhook"); $("#f-webhook").reset(); $("#wh-segredo").hidden = true; uso();
+};
+$("#f-senha").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try { await api("POST", "/conta/senha", { atual: ev.target.atual.value, nova: ev.target.nova.value });
+    ev.target.reset(); $("#r-senha").textContent = "Senha trocada."; } catch (e) { $("#r-senha").textContent = e.message; }
 };
 
 // UF e município vêm das tabelas da própria calculadora (motor da Receita).

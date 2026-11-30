@@ -39,6 +39,17 @@ create table if not exists certificados (
 create table if not exists chaves (
   hash text primary key, usuario_id text not null references usuarios(id) on delete cascade, nome text not null,
   prefixo text not null, criada text not null);
+create table if not exists senhas (
+  usuario_id text primary key references usuarios(id) on delete cascade, email text unique not null, hash text not null,
+  falhas integer not null default 0, travado_ate real not null default 0, criado text not null);
+create table if not exists admins (
+  usuario text primary key, hash text not null, falhas integer not null default 0, travado_ate real not null default 0,
+  criado text not null, ultimo_acesso text not null default '');
+create table if not exists uso_api (
+  dia text not null, usuario_id text not null, chave text not null, empresa_id text not null, rota text not null,
+  chamadas integer not null default 0, erros integer not null default 0, ultimo text not null,
+  primary key (dia, usuario_id, chave, empresa_id, rota));
+create index if not exists uso_api_usuario on uso_api (usuario_id, dia);
 create table if not exists uso (
   empresa_id text not null references empresas(id) on delete cascade, mes text not null, notas integer not null default 0,
   primary key (empresa_id, mes));
@@ -48,12 +59,48 @@ create table if not exists uso (
 COLUNAS_NOVAS = {"empresas": [("inscricao_municipal", "text not null default ''"),
                               ("regime_especial", "text not null default '0'")],
                  # Chave por loja: com empresa_id ela só enxerga aquela empresa (SaaS que dá uma chave a cada cliente).
-                 "chaves": [("empresa_id", "text references empresas(id) on delete cascade")]}
+                 "chaves": [("empresa_id", "text references empresas(id) on delete cascade"),
+                            ("ultimo_uso", "text not null default ''")],
+                 # Suspensão pelo admin: chave e sessão param de valer, nada é apagado.
+                 "usuarios": [("bloqueado", "integer not null default 0")]}
 # TSRegEspTrib do XSD 1.01 da NFS-e nacional (nfelib 3.3.0, nfse/schemas/v1_0/tiposSimples_v1.01.xsd).
 REGIMES_ESPECIAIS = {"0": "Nenhum", "1": "Ato Cooperado (Cooperativa)", "2": "Estimativa", "3": "Microempresa Municipal",
                      "4": "Notário ou Registrador", "5": "Profissional Autônomo", "6": "Sociedade de Profissionais",
                      "9": "Outros"}
 SESSAO_SEGUNDOS = 14 * 24 * 3600
+ADMIN_SESSAO_SEGUNDOS = 12 * 3600
+TENTATIVAS = 5  # erros seguidos de senha antes de travar
+TRAVA_SEGUNDOS = 15 * 60
+SENHA_MIN, SENHA_MAX = 10, 200
+_EMAIL = re.compile(r"[^@\s]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}")
+_ADMIN = re.compile(r"[a-z0-9][a-z0-9._-]{2,31}")
+
+
+def hash_senha(senha: str, sal: bytes | None = None) -> str:
+    """scrypt da biblioteca padrão (n=2^14, r=8, p=1): lento de propósito para quem roubar o banco."""
+    sal = sal or secrets.token_bytes(16)
+    h = hashlib.scrypt(senha.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
+    return "scrypt$16384$8$1$" + base64.b64encode(sal).decode() + "$" + base64.b64encode(h).decode()
+
+
+def confere_senha(senha: str, guardado: str) -> bool:
+    try:
+        _, n, r, p, sal, h = guardado.split("$")
+        calc = hashlib.scrypt(senha.encode(), salt=base64.b64decode(sal), n=int(n), r=int(r), p=int(p), dklen=32)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(calc, base64.b64decode(h))
+
+
+_HASH_FALSO = hash_senha("senha-que-ninguem-tem")  # e-mail inexistente custa o mesmo tempo que senha errada
+
+
+def validar_senha(senha: str) -> str:
+    if not isinstance(senha, str) or not (SENHA_MIN <= len(senha) <= SENHA_MAX):
+        raise Erro(422, "senha_fraca", f"a senha precisa ter de {SENHA_MIN} a {SENHA_MAX} caracteres")
+    if len(set(senha)) < 4:
+        raise Erro(422, "senha_fraca", "a senha repete caracteres demais")
+    return senha
 
 
 class Erro(Exception):
@@ -144,12 +191,141 @@ class Contas:
                 self.bd.execute("update usuarios set email = ?, nome = ? where id = ?", (ident["email"], ident.get("nome", ""), linha["id"]))
                 return self.usuario(linha["id"])
             uid = _id("usu")
-            self.bd.execute("insert into usuarios values (?, ?, ?, ?, ?)", (uid, ident["sub"], ident["email"], ident.get("nome", ""), _agora()))
+            self.bd.execute("insert into usuarios (id, google_sub, email, nome, criado) values (?, ?, ?, ?, ?)",
+                            (uid, ident["sub"], ident["email"], ident.get("nome", ""), _agora()))
             return self.usuario(uid)
 
     def usuario(self, uid: str) -> dict | None:
-        linha = self.bd.execute("select id, email, nome, criado from usuarios where id = ?", (uid,)).fetchone()
-        return dict(linha) if linha else None
+        linha = self.bd.execute("select id, email, nome, criado, bloqueado, google_sub from usuarios where id = ?",
+                                (uid,)).fetchone()
+        if not linha:
+            return None
+        u = dict(linha)
+        u["bloqueado"] = bool(u["bloqueado"])
+        u["via"] = "senha" if u.pop("google_sub").startswith("senha:") else "google"
+        return u
+
+    # ------------------------------------------------------------ e-mail e senha
+
+    def cadastrar_com_senha(self, email: str, senha: str, nome: str = "") -> dict:
+        """Conta com e-mail e senha. O e-mail ainda não é confirmado por mensagem (não há SMTP configurado); por isso
+        ele nunca se junta a uma conta Google do mesmo endereço (evita sequestro de conta por pré-cadastro)."""
+        email = (email or "").strip().lower()
+        if not _EMAIL.fullmatch(email):
+            raise Erro(422, "email_invalido", "informe um e-mail válido")
+        validar_senha(senha)
+        with self.trava:
+            if self.bd.execute("select 1 from senhas where email = ?", (email,)).fetchone():
+                raise Erro(409, "email_ja_cadastrado", "já existe conta com esse e-mail; entre com a sua senha")
+            uid = _id("usu")
+            self.bd.execute("insert into usuarios (id, google_sub, email, nome, criado) values (?, ?, ?, ?, ?)",
+                            (uid, "senha:" + uid, email, (nome or "").strip()[:80], _agora()))
+            self.bd.execute("insert into senhas (usuario_id, email, hash, criado) values (?, ?, ?, ?)",
+                            (uid, email, hash_senha(senha), _agora()))
+        return self.usuario(uid)
+
+    def _conferir_com_trava(self, tabela: str, chave: str, valor: str, senha: str, agora: float) -> bool:
+        linha = self.bd.execute(f"select hash, falhas, travado_ate from {tabela} where {chave} = ?", (valor,)).fetchone()
+        if linha and linha["travado_ate"] > agora:
+            raise Erro(429, "conta_travada", "muitas tentativas erradas; espere 15 minutos")
+        ok = confere_senha(senha or "", linha["hash"] if linha else _HASH_FALSO) and bool(linha)
+        if linha:
+            with self.trava:
+                if ok:
+                    self.bd.execute(f"update {tabela} set falhas = 0, travado_ate = 0 where {chave} = ?", (valor,))
+                else:
+                    falhas = linha["falhas"] + 1
+                    trava = agora + TRAVA_SEGUNDOS if falhas >= TENTATIVAS else 0
+                    self.bd.execute(f"update {tabela} set falhas = ?, travado_ate = ? where {chave} = ?",
+                                    (0 if trava else falhas, trava, valor))
+        return ok
+
+    def entrar_com_senha(self, email: str, senha: str, agora: float | None = None) -> dict:
+        email = (email or "").strip().lower()
+        if not self._conferir_com_trava("senhas", "email", email, senha, agora or time.time()):
+            raise Erro(401, "login_invalido", "e-mail ou senha incorretos")
+        uid = self.bd.execute("select usuario_id from senhas where email = ?", (email,)).fetchone()["usuario_id"]
+        u = self.usuario(uid)
+        if u["bloqueado"]:
+            raise Erro(403, "conta_suspensa", "esta conta está suspensa; fale com o suporte")
+        return u
+
+    def trocar_senha(self, usuario_id: str, atual: str, nova: str) -> None:
+        linha = self.bd.execute("select email from senhas where usuario_id = ?", (usuario_id,)).fetchone()
+        if not linha:
+            raise Erro(409, "conta_google", "esta conta entra com o Google e não tem senha")
+        if not self._conferir_com_trava("senhas", "usuario_id", usuario_id, atual, time.time()):
+            raise Erro(401, "login_invalido", "senha atual incorreta")
+        validar_senha(nova)
+        with self.trava:
+            self.bd.execute("update senhas set hash = ? where usuario_id = ?", (hash_senha(nova), usuario_id))
+
+    def suspender(self, usuario_id: str, bloqueado: bool) -> dict:
+        if not self.usuario(usuario_id):
+            raise Erro(404, "conta_nao_encontrada", "conta não encontrada")
+        with self.trava:
+            self.bd.execute("update usuarios set bloqueado = ? where id = ?", (int(bool(bloqueado)), usuario_id))
+        return self.usuario(usuario_id)
+
+    # ---------------------------------------------------------------- admins
+
+    def salvar_admin(self, usuario: str, senha: str) -> None:
+        """Cria ou troca a senha de um admin (só pelo admin.py, na VPS)."""
+        usuario = (usuario or "").strip().lower()
+        if not _ADMIN.fullmatch(usuario):
+            raise Erro(422, "admin_invalido", "usuário de 3 a 32 letras minúsculas, dígitos, ponto, hífen ou _")
+        validar_senha(senha)
+        with self.trava:
+            self.bd.execute("insert into admins (usuario, hash, criado) values (?, ?, ?) on conflict(usuario) do update "
+                            "set hash = excluded.hash, falhas = 0, travado_ate = 0", (usuario, hash_senha(senha), _agora()))
+
+    def remover_admin(self, usuario: str) -> bool:
+        with self.trava:
+            return self.bd.execute("delete from admins where usuario = ?", ((usuario or "").lower(),)).rowcount == 1
+
+    def admins(self) -> list[dict]:
+        return [dict(r) for r in self.bd.execute("select usuario, criado, ultimo_acesso from admins order by usuario")]
+
+    def entrar_admin(self, usuario: str, senha: str, agora: float | None = None) -> str:
+        usuario = (usuario or "").strip().lower()
+        if not self._conferir_com_trava("admins", "usuario", usuario, senha, agora or time.time()):
+            raise Erro(401, "login_invalido", "usuário ou senha incorretos")
+        with self.trava:
+            self.bd.execute("update admins set ultimo_acesso = ? where usuario = ?", (_agora(), usuario))
+        return self._assinar({"a": usuario, "e": int((agora or time.time()) + ADMIN_SESSAO_SEGUNDOS)}, b"admin")
+
+    def admin_da_sessao(self, token: str, agora: float | None = None) -> str | None:
+        dados = self._abrir(token, b"admin", agora)
+        if not dados or not self.bd.execute("select 1 from admins where usuario = ?", (dados.get("a", ""),)).fetchone():
+            return None
+        return dados["a"]
+
+    def _assinar(self, dados: dict, contexto: bytes) -> str:
+        corpo = base64.urlsafe_b64encode(json.dumps(dados).encode()).decode()
+        return corpo + "." + hmac.new(self.segredo + contexto, corpo.encode(), hashlib.sha256).hexdigest()
+
+    def _abrir(self, token: str, contexto: bytes, agora: float | None) -> dict | None:
+        corpo, _, assinatura = (token or "").rpartition(".")
+        if not corpo or not hmac.compare_digest(assinatura,
+                                                hmac.new(self.segredo + contexto, corpo.encode(), hashlib.sha256).hexdigest()):
+            return None
+        try:
+            dados = json.loads(base64.urlsafe_b64decode(corpo))
+        except ValueError:
+            return None
+        return dados if isinstance(dados, dict) and dados.get("e", 0) >= (agora or time.time()) else None
+
+    # ------------------------------------------------------------ uso da API
+
+    def registrar_uso(self, usuario_id: str, chave: str, empresa_id: str, rota: str, ok: bool) -> None:
+        dia, agora = mes_atual() + dt.datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("-%d"), _agora()
+        with self.trava:
+            self.bd.execute("insert into uso_api values (?, ?, ?, ?, ?, 1, ?, ?) on conflict (dia, usuario_id, chave, "
+                            "empresa_id, rota) do update set chamadas = chamadas + 1, erros = erros + excluded.erros, "
+                            "ultimo = excluded.ultimo", (dia, usuario_id, chave, empresa_id or "", rota, int(not ok), agora))
+            if chave not in ("painel", ""):
+                self.bd.execute("update chaves set ultimo_uso = ? where usuario_id = ? and prefixo = ?",
+                                (agora, usuario_id, chave))
 
     # ------------------------------------------------------------ chaves de API
 
@@ -170,16 +346,16 @@ class Contas:
         """Usuário dono da chave, com `escopo` = empresa_id (chave de loja) ou None (chave da conta inteira)."""
         if not (token or "").startswith("na_"):
             return None
-        linha = self.bd.execute("select usuario_id, empresa_id from chaves where hash = ?",
+        linha = self.bd.execute("select usuario_id, empresa_id, prefixo from chaves where hash = ?",
                                 (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
         if not linha:
             return None
         u = self.usuario(linha["usuario_id"])
-        return u | {"escopo": linha["empresa_id"]} if u else None
+        return u | {"escopo": linha["empresa_id"], "chave_prefixo": linha["prefixo"]} if u else None
 
     def chaves(self, usuario_id: str) -> list[dict]:
-        return [dict(r) for r in self.bd.execute("select prefixo, nome, criada, empresa_id from chaves where usuario_id = ? "
-                                                 "order by criada", (usuario_id,))]
+        return [dict(r) for r in self.bd.execute("select prefixo, nome, criada, empresa_id, ultimo_uso from chaves "
+                                                 "where usuario_id = ? order by criada", (usuario_id,))]
 
     def dono_da_empresa(self, empresa_id: str) -> str | None:
         linha = self.bd.execute("select usuario_id from empresas where id = ?", (empresa_id,)).fetchone()

@@ -37,6 +37,8 @@ ROTAS = [
     ("POST", "/conta/chaves", ("Cria uma chave de API: nome e empresa_id (opcional). Com empresa_id a chave só vale "
                                "para aquela empresa (chave por loja) e não cria empresas, chaves nem webhooks.")),
     ("DELETE", "/conta/chaves/{prefixo}", "Revoga a chave pelo prefixo (os 12 primeiros caracteres)."),
+    ("GET", "/conta/uso", ("Uso da API da sua conta: chamadas e erros por dia, por chave e por operação, e notas do mês "
+                           "por empresa. `?dias=7|30|90`.")),
     ("PUT", "/conta/webhook", "Cadastra a URL https:// pública do webhook. Devolve o segredo de assinatura uma vez."),
     ("GET", "/conta/webhook", "Mostra o webhook e as últimas entregas (sem o segredo)."),
     ("POST", "/conta/webhook/teste", "Envia um evento `teste` agora e diz se o seu sistema respondeu 2xx."),

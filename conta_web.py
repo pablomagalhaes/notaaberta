@@ -13,18 +13,63 @@ import binascii
 import json
 import os
 import re
+import threading
+import time
 import urllib.parse
 from http.cookies import CookieError, SimpleCookie
 
 import cofre
 import oauth
 import planos as planos_mod
+import contas as contas_mod
 from contas import Contas, Erro
 from emissor import Emissor
 from emissor_nfe import EmissorNfe
 from webhooks import Webhooks
 
 COOKIE = "na_sessao"
+_EMPRESA_NA_ROTA = re.compile(r"^/conta/empresas/(emp_[A-Za-z0-9_-]{1,40})")
+
+
+def rota_de_uso(metodo: str, caminho: str) -> str:
+    """Nome curto da operação para o painel de uso (sem ids, para agrupar)."""
+    p = [x for x in caminho.split("/") if x][1:]
+    if not p:
+        return "outro"
+    if p[0] != "empresas":
+        return f"{p[0]}.{metodo.lower()}"
+    if len(p) <= 2:
+        return {"POST": "empresa.criar", "PATCH": "empresa.editar"}.get(metodo, "empresa.ver")
+    r = p[2:]
+    if r[0] == "notas":
+        if len(r) == 1:
+            return "nfse.emitir" if metodo == "POST" else "nfse.listar"
+        return {"conferir": "nfse.conferir", "cancelar": "nfse.cancelar", "pdf": "nfse.pdf"}.get(r[-1], "nfse.outro")
+    if r[0] == "nfe":
+        if len(r) == 1:
+            return "nfe.emitir" if metodo == "POST" else "nfe.listar"
+        return "nfe." + r[-1]
+    return f"{r[0]}.{metodo.lower()}"
+
+
+class Limite:
+    """Janela deslizante em memória por chave (IP): cadastro e login por senha não viram força bruta."""
+
+    def __init__(self, maximo: int, janela: float, relogio=time.monotonic):
+        self.maximo, self.janela, self.relogio, self.marcas, self.trava = maximo, janela, relogio, {}, threading.Lock()
+
+    def aceita(self, chave: str) -> bool:
+        agora = self.relogio()
+        with self.trava:
+            marcas = [t for t in self.marcas.get(chave, []) if agora - t < self.janela]
+            if len(marcas) >= self.maximo:
+                self.marcas[chave] = marcas
+                return False
+            marcas.append(agora)
+            self.marcas[chave] = marcas
+            if len(self.marcas) > 50_000:  # memória limitada mesmo sob ataque
+                self.marcas = {k: v for k, v in self.marcas.items() if v and agora - v[-1] < self.janela}
+            return True
 COOKIE_OAUTH = "na_oauth"
 COOKIE_VOLTA = "na_volta"
 VOLTAS = ("/operacao",)
@@ -62,6 +107,33 @@ def danfse(nfse_xml: str, env: dict) -> bytes:
         raise Erro(502, "danfse_falhou", "o gerador de PDF não respondeu; tente de novo") from None
 
 
+def relatorio_uso(c: Contas, usuario_id: str, dias: int = 30) -> dict:
+    """Uso da API de uma conta: por dia, por chave e por operação; notas do mês por status."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    desde = (dt.datetime.now(ZoneInfo("America/Sao_Paulo")) - dt.timedelta(days=dias - 1)).strftime("%Y-%m-%d")
+
+    def linhas(sql, args=()):
+        return [dict(r) for r in c.bd.execute(sql, args)]
+
+    por_dia = linhas("select dia, sum(chamadas) chamadas, sum(erros) erros from uso_api where usuario_id = ? and dia >= ? "
+                     "group by dia order by dia", (usuario_id, desde))
+    por_chave = linhas("select u.chave, coalesce(k.nome, case u.chave when 'painel' then 'Painel (navegador)' else 'chave revogada' "
+                       "end) nome, k.empresa_id, sum(u.chamadas) chamadas, sum(u.erros) erros, max(u.ultimo) ultimo "
+                       "from uso_api u left join chaves k on k.usuario_id = u.usuario_id and k.prefixo = u.chave "
+                       "where u.usuario_id = ? and u.dia >= ? group by u.chave order by chamadas desc", (usuario_id, desde))
+    por_rota = linhas("select rota, sum(chamadas) chamadas, sum(erros) erros from uso_api where usuario_id = ? and dia >= ? "
+                      "group by rota order by chamadas desc", (usuario_id, desde))
+    por_empresa = linhas("select e.id, e.razao, e.cnpj, "
+                         "(select count(*) from notas n where n.empresa_id = e.id and n.mes = ? and n.status = 'emitida' and n.producao = 1) producao, "
+                         "(select count(*) from notas n where n.empresa_id = e.id and n.mes = ? and n.status = 'emitida' and n.producao = 0) teste, "
+                         "(select count(*) from notas n where n.empresa_id = e.id and n.mes = ? and n.status = 'recusada') recusadas, "
+                         "(select count(*) from notas n where n.empresa_id = e.id and n.mes = ? and n.status = 'cancelada') canceladas "
+                         "from empresas e where e.usuario_id = ? order by e.razao",
+                         (*(contas_mod.mes_atual(),) * 4, usuario_id))
+    return {"dias": dias, "por_dia": por_dia, "por_chave": por_chave, "por_rota": por_rota, "notas_do_mes": por_empresa}
+
+
 def _cookie(nome: str, valor: str, idade: int) -> str:
     return f"{nome}={valor}; Path=/; Max-Age={idade}; HttpOnly; Secure; SameSite=Lax"
 
@@ -75,16 +147,33 @@ class Conta:
         self.emissor = emissor or Emissor(contas, producao=self.env.get("NOTA_PRODUCAO") == "1")
         self.emissor_nfe = emissor_nfe or EmissorNfe(contas, producao=self.emissor.producao)
         self.webhooks = webhooks or Webhooks(contas, env=self.env)
+        self.limite_login = Limite(10, 60)  # por IP: 10 tentativas de senha por minuto
+        self.limite_cadastro = Limite(5, 3600)  # por IP: 5 contas novas por hora
+        self._ctx = threading.local()
 
     # ---------------------------------------------------------------- portas
 
     def tratar(self, metodo: str, caminho: str, consulta: str, cab: dict, corpo: bytes) -> Resultado:
+        self._ctx.quem = None
         try:
-            return self._rotear(metodo, caminho, urllib.parse.parse_qs(consulta), cab, corpo)
+            r = self._rotear(metodo, caminho, urllib.parse.parse_qs(consulta), cab, corpo)
         except Erro as e:
-            return Resultado(e.status, {"erro": {"codigo": e.codigo, "mensagem": e.mensagem}})
+            r = Resultado(e.status, {"erro": {"codigo": e.codigo, "mensagem": e.mensagem}})
         except cofre.CofreIndisponivel:
-            return Resultado(503, {"erro": {"codigo": "cofre_indisponivel", "mensagem": "o cofre de certificados está fora do ar"}})
+            r = Resultado(503, {"erro": {"codigo": "cofre_indisponivel", "mensagem": "o cofre de certificados está fora do ar"}})
+        self._registrar(metodo, caminho, r.status)
+        return r
+
+    def _registrar(self, metodo: str, caminho: str, status: int) -> None:
+        """Uso por conta, chave e empresa (o painel do cliente e o do admin leem daqui). Nunca derruba o pedido."""
+        quem = getattr(self._ctx, "quem", None)
+        if not quem or not caminho.startswith("/conta/") or caminho in ("/conta/eu", "/conta/uso", "/conta/planos"):
+            return
+        m = _EMPRESA_NA_ROTA.match(caminho)
+        try:
+            self.c.registrar_uso(quem[0], quem[1], m.group(1) if m else "", rota_de_uso(metodo, caminho), status < 400)
+        except Exception as e:  # noqa: BLE001
+            print(f"uso: {type(e).__name__}: {e}", flush=True)
 
     def _cookies(self, cab: dict) -> dict:
         jar = SimpleCookie()
@@ -101,13 +190,19 @@ class Conta:
             u = self.c.usuario_da_chave(aut[7:].strip())
             if not u:
                 raise Erro(401, "chave_invalida", "chave de API inválida ou revogada")
+            self._ctx.quem = (u["id"], u["chave_prefixo"])
             return u, True
-        return self.c.usuario_da_sessao(self._cookies(cab).get(COOKIE, "")), False
+        u = self.c.usuario_da_sessao(self._cookies(cab).get(COOKIE, ""))
+        if u:
+            self._ctx.quem = (u["id"], "painel")
+        return u, False
 
     def _exigir(self, cab: dict, metodo: str) -> dict:
         u, por_chave = self._quem(cab)
         if not u:
-            raise Erro(401, "sem_sessao", "entre com o Google ou use uma chave de API")
+            raise Erro(401, "sem_sessao", "entre com a sua conta ou use uma chave de API")
+        if u.get("bloqueado"):
+            raise Erro(403, "conta_suspensa", "esta conta está suspensa; fale com o suporte")
         if metodo != "GET" and not por_chave and cab.get("x-nota") != "1":
             raise Erro(403, "csrf", "pedido sem o cabeçalho X-Nota")
         return u
@@ -143,15 +238,35 @@ class Conta:
                 raise Erro(400, "estado_invalido", "o login expirou ou veio de outra aba; tente de novo")
             ident = oauth.identidade("google", q.get("code", [""])[0], self.base, verif)
             u = self.c.entrar_google(ident)
+            if u.get("bloqueado"):
+                raise Erro(403, "conta_suspensa", "esta conta está suspensa; fale com o suporte")
             volta = "/" + self._cookies(cab).get(COOKIE_VOLTA, "")
             return Resultado(302, redirecionar=volta if volta in VOLTAS else "/painel.html",
                              cookies=[_cookie(COOKIE, self.c.emitir_sessao(u["id"]), 14 * 24 * 3600), _cookie(COOKIE_OAUTH, "", 0),
                                       _cookie(COOKIE_VOLTA, "", 0)])
+        if caminho in ("/entrar/senha", "/entrar/cadastro") and m == "POST":
+            if cab.get("x-nota") != "1":
+                raise Erro(403, "csrf", "pedido sem o cabeçalho X-Nota")
+            ip = cab.get("x-ip-cliente", "?")
+            d = self._json(corpo)
+            if caminho == "/entrar/cadastro":
+                if not self.limite_cadastro.aceita(ip):
+                    raise Erro(429, "muitos_cadastros", "muitas contas criadas deste endereço; tente mais tarde")
+                u = self.c.cadastrar_com_senha(str(d.get("email", "")), str(d.get("senha", "")), str(d.get("nome", "")))
+                status = 201
+            else:
+                if not self.limite_login.aceita(ip):
+                    raise Erro(429, "muitas_tentativas", "muitas tentativas; espere um minuto")
+                u = self.c.entrar_com_senha(str(d.get("email", "")), str(d.get("senha", "")))
+                status = 200
+            return Resultado(status, {"usuario": {"id": u["id"], "email": u["email"], "nome": u["nome"]}},
+                             cookies=[_cookie(COOKIE, self.c.emitir_sessao(u["id"]), 14 * 24 * 3600)])
         if caminho == "/sair":
             return Resultado(302, redirecionar="/", cookies=[_cookie(COOKIE, "", 0)])
         if caminho == "/conta/planos" and m == "GET":
             return Resultado(200, {"planos": [p | {"checkout": planos_mod.link_checkout(p)} for p in self.planos.lista],
-                                   "sob_medida": planos_mod.sob_medida(), "producao": self.emissor.producao})
+                                   "sob_medida": planos_mod.sob_medida(), "producao": self.emissor.producao,
+                                   "login_google": oauth.configurado("google")})
 
         u = self._exigir(cab, m)
         partes = [p for p in caminho.split("/") if p][1:]  # sem o "conta"
@@ -168,6 +283,16 @@ class Conta:
             return Resultado(200, {"usuario": u, "plano": plano, "empresas": self.c.empresas(u["id"]),
                                    "chaves": self.c.chaves(u["id"]), "producao": self.emissor.producao,
                                    "login_google": oauth.configurado("google")})
+        if partes == ["senha"] and m == "POST":
+            d = self._json(corpo)
+            self.c.trocar_senha(u["id"], str(d.get("atual", "")), str(d.get("nova", "")))
+            return Resultado(200, {"ok": True})
+        if partes == ["uso"] and m == "GET":
+            try:
+                dias = max(1, min(int(q.get("dias", ["30"])[0]), 90))
+            except ValueError:
+                dias = 30
+            return Resultado(200, relatorio_uso(self.c, u["id"], dias) | {"webhook": self.webhooks.ver(u["id"], 10)})
         if partes == ["plano", "atualizar"] and m == "POST":
             self.planos.esquecer(u["email"])
             return Resultado(200, {"plano": self.planos.do_email(u["email"])})

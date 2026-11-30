@@ -27,6 +27,7 @@ CBS · IBS estadual · IBS municipal · Imposto Seletivo (LC 214/2025)
 | 🏪 **Chave por empresa** | `POST /conta/chaves` com `empresa_id`: a chave só emite, lista e cancela daquela empresa. Ideal para SaaS em que cada cliente (loja, oficina, clínica) é uma empresa na sua conta |
 | 🔔 **Webhook assinado** | `nfse.emitida`, `nfse.recusada`, `nfse.cancelada`, `nfe.*`; HMAC-SHA256 com timestamp, novas tentativas em 30 s e 5 min guardadas no banco, URL só `https` pública (proteção contra SSRF) |
 | 🐳 **Instância própria** | `docker compose up` com volume persistente, `.env.example` e endereço da instância por `NOTA_BASE_URL` |
+| 👤 **Contas com senha e painel admin** | clientes se cadastram com e-mail e senha e veem o próprio uso; o admin vê todas as contas, uso, erros e pode suspender |
 | 🧹 **Sem amarras da instância original** | sem WhatsApp, link de pagamento, domínio ou manual interno da Genesis; planos configuráveis em `planos.json` |
 
 O contrato do webhook (cabeçalhos `X-Nota-*` e assinatura) é o mesmo da Nota Aberta hospedada: quem já integrou lá
@@ -66,8 +67,25 @@ docker compose up -d --build
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth do Google; redirect `<NOTA_BASE_URL>/entrar/google/retorno` | "Entrar com Google" responde 503 |
 | `NOTA_PRODUCAO` | `1` permite nota com valor fiscal (o pedido ainda escolhe `ambiente`) | só ambiente de teste |
 | `NOTA_PAINEL_EMAILS` | e-mails que veem o painel de uso em `/operacao` | painel fechado |
+| `NOTA_IP_CABECALHO` | cabeçalho com o IP real do cliente quando há proxy (padrão `X-Forwarded-For`; com Cloudflare, `CF-Connecting-IP`). Só vale para pedidos vindos de rede interna | usa `X-Forwarded-For` do proxy local |
 | `NOTA_WEBHOOK_LOCAL` | `1` aceita webhook em `http://` e IP local; **só para desenvolvimento** | só `https` pública |
 | `PAGAR_URL` / `PAGAR_TOKEN` | serviço externo de assinatura dos planos pagos (`GET {PAGAR_URL}/api/assinaturas?email=`) | todos no plano grátis |
+
+### Contas e painel admin
+
+- **Clientes** criam conta com e-mail e senha (ou Google, se configurado) em `/painel.html`. No painel eles emitem,
+  gerenciam empresas, chaves (inclusive por loja) e webhook, e acompanham o próprio uso da API.
+- **Admin** em `/admin`: todas as contas, chamadas e erros por dia, uso por chave e por operação, notas do mês,
+  webhooks falhando, certificados vencendo, e suspensão de conta. O admin só é criado na VPS:
+
+```bash
+docker compose exec nota-aberta /venv/bin/python admin.py criar pablo   # pede a senha no terminal
+docker compose exec nota-aberta /venv/bin/python admin.py senha pablo   # troca a senha
+docker compose exec nota-aberta /venv/bin/python admin.py listar
+```
+
+Senhas guardadas com scrypt; 5 erros seguidos travam o login por 15 minutos; há limite de tentativas e de cadastros
+por IP. O e-mail do cadastro ainda não é confirmado por mensagem (falta configurar envio de e-mail).
 
 **Perder a `NOTA_CHAVE_MESTRA` é perder todos os certificados guardados** (os clientes terão de subir de novo).
 Guarde-a num cofre de segredos e faça backup do volume `dados`.
@@ -191,7 +209,7 @@ seria uma segunda cópia da regra fiscal, e ela divergiria da oficial na primeir
 ## Testes
 
 ```bash
-pip install cryptography lxml pytest && python3 -m pytest -q tests/   # 246 testes, governo e motor falsos
+pip install cryptography lxml pytest && python3 -m pytest -q tests/   # 272 testes, governo e motor falsos
 RTC_MOTOR_REAL=http://127.0.0.1:8081 python3 -m pytest -q tests/    # paridade com o motor oficial rodando
 ```
 

@@ -6,19 +6,31 @@
 <title>Painel Nota Aberta</title>
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="admin.css">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 </head>
 <body>
 <header class="barra">
   <div class="caixa nav"><a class="marca" href="/">Nota Aberta</a>
-    <span class="nav-links"><span id="quem"></span><a href="/calculadora.html">Calculadora</a><a href="/sair">Sair</a></span></div>
+    <span class="nav-links"><span id="quem"></span><a href="/calculadora.html">Calculadora</a><a href="/sair" id="link-sair" hidden>Sair</a></span></div>
 </header>
 <main class="caixa">
   <p id="ambiente" class="faixa" hidden></p>
-  <section id="fora" class="cartao" hidden>
-    <h2>Entre para emitir</h2>
-    <p>Use a sua conta Google. Nenhuma senha nova.</p>
-    <a class="botao" href="/entrar/google">Entrar com Google</a>
+  <section id="fora" class="cartao entrar-caixa" hidden>
+    <div class="abas" role="tablist">
+      <button type="button" role="tab" class="aba ativa" data-aba="entrar" aria-selected="true">Entrar</button>
+      <button type="button" role="tab" class="aba" data-aba="cadastro" aria-selected="false">Criar conta</button>
+    </div>
+    <form id="f-login" class="pilha" data-modo="entrar">
+      <label class="so-cadastro" hidden>Seu nome <input name="nome" autocomplete="name" maxlength="80"></label>
+      <label>E-mail <input name="email" type="email" autocomplete="email" required></label>
+      <label>Senha <input name="senha" type="password" autocomplete="current-password" minlength="10" required></label>
+      <p class="dica so-cadastro" hidden>Mínimo de 10 caracteres. Uma frase com três palavras funciona bem.</p>
+      <div class="acoes"><button type="submit" id="b-login">Entrar</button><span class="dica" id="r-login" role="status"></span></div>
+    </form>
+    <div id="google-caixa" hidden><p class="ou"><span>ou</span></p>
+      <a class="botao secundario largo-total" href="/entrar/google">Entrar com Google</a></div>
+    <p class="dica" id="fora-erro"></p>
   </section>
 
   <div id="dentro" hidden>
@@ -156,10 +168,51 @@
 
     <section class="cartao">
       <h2>Chaves de API e MCP</h2>
-      <p class="dica">Para o seu sistema ou agente emitir por você. A chave aparece uma vez só.</p>
+      <p class="dica">Para o seu sistema ou agente emitir por você. Uma chave "só desta empresa" serve para dar a cada loja
+        do seu sistema a própria chave. A chave aparece uma vez só.</p>
       <div id="chaves"></div>
-      <form id="f-chave" class="acoes"><input name="nome" placeholder="nome da chave (ex.: meu ERP)"><button type="submit" class="secundario">Criar chave</button></form>
+      <form id="f-chave" class="acoes">
+        <input name="nome" placeholder="nome da chave (ex.: meu ERP, Loja Centro)" maxlength="60">
+        <select name="empresa_id" aria-label="A chave vale para"><option value="">Vale para a conta inteira</option></select>
+        <button type="submit" class="secundario">Criar chave</button></form>
       <p id="chave-nova" class="faixa" hidden></p>
+    </section>
+
+    <section class="cartao" id="uso">
+      <div class="titulo-linha"><h2>Uso da API</h2>
+        <select id="uso-dias" aria-label="Período"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option></select></div>
+      <div id="uso-kpis" class="uso-kpis"></div>
+      <div id="uso-grafico" class="grafico" role="img"></div>
+      <h3>Por chave</h3>
+      <div class="rolar"><table class="tabela" id="uso-chaves"><thead><tr><th>Chave</th><th class="num">Chamadas</th><th class="num">Erros</th><th>Último uso</th></tr></thead><tbody></tbody></table></div>
+      <h3>Por operação</h3>
+      <div class="rolar"><table class="tabela" id="uso-rotas"><thead><tr><th>Operação</th><th class="num">Chamadas</th><th class="num">Erros</th></tr></thead><tbody></tbody></table></div>
+      <h3>Notas deste mês por empresa</h3>
+      <div class="rolar"><table class="tabela" id="uso-notas"><thead><tr><th>Empresa</th><th class="num">Valor fiscal</th><th class="num">Teste</th><th class="num">Recusadas</th><th class="num">Canceladas</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="cartao" id="webhook">
+      <h2>Webhook</h2>
+      <p class="dica">Avisamos o seu sistema quando uma nota é emitida, recusada ou cancelada. Como conferir a assinatura:
+        <a href="/docs#webhook">documentação</a>.</p>
+      <form id="f-webhook" class="acoes">
+        <input name="url" type="url" placeholder="https://seu-sistema.com.br/ganchos/nota" required pattern="https://.*">
+        <button type="submit" class="secundario">Salvar URL</button>
+        <button type="button" class="secundario" id="b-wh-teste" hidden>Enviar teste</button>
+        <button type="button" class="secundario" id="b-wh-apagar" hidden>Apagar</button>
+      </form>
+      <p id="wh-segredo" class="faixa" hidden></p>
+      <p class="dica" id="r-webhook" role="status"></p>
+      <div class="rolar"><table class="tabela" id="wh-entregas" hidden><thead><tr><th>Quando</th><th>Evento</th><th class="num">Tentativas</th><th>Resultado</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="cartao" id="senha-caixa" hidden>
+      <h2>Trocar senha</h2>
+      <form id="f-senha" class="grade3">
+        <label>Senha atual <input name="atual" type="password" autocomplete="current-password" required></label>
+        <label>Nova senha <input name="nova" type="password" autocomplete="new-password" minlength="10" required></label>
+        <div class="acoes"><button type="submit" class="secundario">Trocar</button><span class="dica" id="r-senha" role="status"></span></div>
+      </form>
     </section>
   </div>
 </main>
