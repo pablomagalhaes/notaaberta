@@ -121,6 +121,25 @@ def test_ip_do_cliente_so_confia_em_cabecalho_de_proxy_quando_vem_de_rede_intern
     assert f("172.18.0.5", {"X-Forwarded-For": "lixo"}, {}) == "172.18.0.5"
 
 
+def test_ip_que_vem_do_proxy_da_vercel_so_vale_com_o_segredo():
+    f, env = servidor.ip_do_cliente, {"NOTA_PROXY_SEGREDO": "s3gr3do-longo"}
+    cab = {"X-Nota-Proxy": "s3gr3do-longo", "X-Nota-Ip": "203.0.113.50"}
+    assert f("76.76.21.21", cab, env) == "203.0.113.50"  # IP público da Vercel, com o segredo certo
+    assert f("76.76.21.21", cab | {"X-Nota-Proxy": "errado"}, env) == "76.76.21.21"
+    assert f("76.76.21.21", cab, {}) == "76.76.21.21"  # servidor sem segredo configurado: ignora
+    assert f("76.76.21.21", {"X-Nota-Proxy": "s3gr3do-longo", "X-Nota-Ip": "lixo"}, env) == "76.76.21.21"
+
+
+def test_index_html_da_vps_leva_a_landing(porta):
+    import http.client
+    from urllib.parse import urlparse
+    u = urlparse(porta)
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+    c.request("GET", "/index.html")
+    r = c.getresponse()
+    assert r.status == 301 and r.getheader("Location") == "/"
+
+
 def test_teto_reabre_depois_de_um_minuto():
     agora = [0.0]
     t = servidor.Teto(1, relogio=lambda: agora[0])
@@ -327,6 +346,9 @@ def test_fonte_da_genesis_que_a_pagina_pede_nao_existe_ou_sai_sem_tipo_de_fonte(
 def test_pagina_do_fork_credita_o_original_e_aponta_o_proprio_repositorio():
     html = (servidor.WEB / "index.html").read_text()
     assert 'href="https://genesisinnovation.io"' not in html and 'class="por-genesis"' not in html
-    assert "github.com/pablomagalhaes/notaaberta" in html and "github.com/thiagopatzdorf/nota-aberta" in html
+    # Repositório fechado ao público por enquanto: os links ficam só em comentário HTML, nada clicável.
+    import re
+    sem_comentarios = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    assert "github.com" not in sem_comentarios
     css = (servidor.WEB / "landing.css").read_text()
     assert "--marca: #35C6F4" in css and "--fundo: #000" in css

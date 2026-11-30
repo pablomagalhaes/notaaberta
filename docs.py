@@ -238,7 +238,7 @@ def pagina(base: str) -> str:
   <div class="rolar">{tabela(CALCULADORA)}</div>
 
   <p class="rodape-docs">Esta página é gerada do código do servidor: a lista de ferramentas é a mesma que o MCP expõe.
-  Código aberto (MIT): <a href="https://github.com/pablomagalhaes/notaaberta">github.com/pablomagalhaes/notaaberta</a>, fork da Nota Aberta da Genesis Innovation.</p>
+  <!-- Volta quando o repositório for público: Código aberto (MIT): <a href="https://github.com/pablomagalhaes/notaaberta">github.com/pablomagalhaes/notaaberta</a>. --></p>
 </main>
 </body>
 </html>

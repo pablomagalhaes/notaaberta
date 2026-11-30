@@ -1,6 +1,6 @@
 import { Marca } from "@/components/Marca";
 import { NotaViva } from "@/components/NotaViva";
-import { REPO, link } from "@/lib/config";
+import { link } from "@/lib/config";
 
 const PASSOS = [
   { titulo: "Cadastre a loja", texto: "Cada cliente do seu sistema vira uma empresa na sua conta: CNPJ, município e regime.", rota: "POST /conta/empresas" },
@@ -27,10 +27,11 @@ const PERGUNTAS = [
     p: "Isto é da Receita Federal?",
     r: "Não. A Nota Aberta usa o padrão nacional da NFS-e e o motor de cálculo que a Receita publicou, sem alteração, mas é um projeto independente. Confira com o seu contador antes de emitir.",
   },
-  {
-    p: "Posso rodar no meu próprio servidor?",
-    r: "Pode. O código é aberto (licença MIT) e sobe com Docker. A documentação de instalação está no repositório.",
-  },
+  // Volta quando o repositório for público:
+  // {
+  //   p: "Posso rodar no meu próprio servidor?",
+  //   r: "Pode. O código é aberto (licença MIT) e sobe com Docker. A documentação de instalação está no repositório.",
+  // },
 ];
 
 export default function Pagina() {
@@ -60,7 +61,7 @@ export default function Pagina() {
               <a className="botao" href={link.criarConta}>Criar conta grátis</a>
               <a className="botao contorno" href={link.docs}>Ler a documentação da API</a>
             </div>
-            <p className="heroi-nota">Sem limite de notas nem de empresas. Código aberto.</p>
+            <p className="heroi-nota">Sem limite de notas nem de empresas.{/* Código aberto. (volta quando o repositório for público) */}</p>
           </div>
           <NotaViva />
         </section>
@@ -140,11 +141,13 @@ export default function Pagina() {
               <p>Notas, empresas, API, webhook e MCP sem limite. Se um dia houver cobrança, será avisada antes.</p>
               <a className="botao" href={link.criarConta}>Criar conta grátis</a>
             </div>
+            {/* Volta quando o repositório for público:
             <div>
               <strong>No seu servidor</strong>
               <p>O código é aberto, com licença MIT. Rode a sua própria instância com Docker e os dados ficam com você.</p>
-              <a className="botao contorno" href={REPO}>Ver o código no GitHub</a>
+              <a className="botao contorno" href="https://github.com/pablomagalhaes/notaaberta">Ver o código no GitHub</a>
             </div>
+            */}
           </div>
         </section>
 
@@ -163,7 +166,9 @@ export default function Pagina() {
         <a className="logo" href="/"><Marca tamanho={22} /> Nota Aberta</a>
         <p>
           Projeto independente, sem ligação com a Receita Federal ou com prefeituras. Confira as suas notas com o seu
-          contador. Código em <a href={REPO}>github.com/pablomagalhaes/notaaberta</a>.
+          contador.
+          {/* Volta quando o repositório for público:
+          Código em <a href="https://github.com/pablomagalhaes/notaaberta">github.com/pablomagalhaes/notaaberta</a>. */}
         </p>
       </footer>
     </>

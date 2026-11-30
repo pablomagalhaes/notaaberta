@@ -16,6 +16,7 @@ Só biblioteca padrão: a imagem já carrega uma JVM, não precisa de mais nada.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -175,6 +176,13 @@ def ip_do_cliente(par: str, cab, env) -> str:
     - `NOTA_IP_CABECALHO=CF-Connecting-IP` com Cloudflare na frente (o Caddy repassa o cabeçalho dela);
     - padrão: o último item de `X-Forwarded-For`, que é o que o proxy local (Caddy, nginx) acrescentou."""
     par = (par or "").strip()
+    # Proxy da Vercel (landing em notaaberta.com.br): o IP vem em X-Nota-Ip, aceito só com o segredo combinado.
+    segredo = env.get("NOTA_PROXY_SEGREDO", "")
+    if segredo and hmac.compare_digest((cab.get("X-Nota-Proxy") or "").encode(), segredo.encode()):
+        try:
+            return str(ipaddress.ip_address((cab.get("X-Nota-Ip") or "").strip()))
+        except ValueError:
+            pass
     try:
         interno = ipaddress.ip_address(par).is_private or ipaddress.ip_address(par).is_loopback
     except ValueError:
@@ -343,6 +351,8 @@ class Porta(BaseHTTPRequestHandler):
             return self._conta()
         if caminho == "/admin":
             return self._estatico("/admin.html")
+        if caminho == "/index.html":  # a página inicial agora é a landing (Vercel, em notaaberta.com.br)
+            return self._enviar(301, b"", "text/plain; charset=utf-8", {"Location": "/"})
         if caminho.startswith("/admin/"):
             return self._conta(ADMIN)
         if caminho in ("/operacao", "/operacao/stats.json"):

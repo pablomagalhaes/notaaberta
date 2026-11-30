@@ -67,6 +67,7 @@ docker compose up -d --build
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth do Google; redirect `<NOTA_BASE_URL>/entrar/google/retorno` | "Entrar com Google" responde 503 |
 | `NOTA_PRODUCAO` | `1` permite nota com valor fiscal (o pedido ainda escolhe `ambiente`) | só ambiente de teste |
 | `NOTA_PAINEL_EMAILS` | e-mails que veem o painel de uso em `/operacao` | painel fechado |
+| `NOTA_PROXY_SEGREDO` | segredo combinado com o `proxy.ts` da landing na Vercel; com ele, o IP real do cliente chega em `X-Nota-Ip` | o IP visto é o da Vercel |
 | `NOTA_IP_CABECALHO` | cabeçalho com o IP real do cliente quando há proxy (padrão `X-Forwarded-For`; com Cloudflare, `CF-Connecting-IP`). Só vale para pedidos vindos de rede interna | usa `X-Forwarded-For` do proxy local |
 | `NOTA_WEBHOOK_LOCAL` | `1` aceita webhook em `http://` e IP local; **só para desenvolvimento** | só `https` pública |
 | `PAGAR_URL` / `PAGAR_TOKEN` | serviço externo de assinatura dos planos pagos (`GET {PAGAR_URL}/api/assinaturas?email=`) | todos no plano grátis |

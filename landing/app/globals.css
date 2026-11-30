@@ -157,6 +157,7 @@ h3 { font-size: 1.2rem; margin: 0 0 6px; letter-spacing: -.01em; }
 .preco-linhas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 18px; }
 .preco-linhas > div { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); padding: 28px; }
 .preco-linhas > div:first-child { border: 2px solid var(--caneta); }
+.preco-linhas:has(> div:only-child) { grid-template-columns: minmax(0, 620px); }
 .preco-linhas strong { display: block; font-size: 2.2rem; letter-spacing: -.03em; line-height: 1.1; }
 .preco-linhas p { color: var(--suave); margin: 10px 0 22px; max-width: 44ch; }
 

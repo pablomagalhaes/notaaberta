@@ -9,10 +9,10 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Nota Aberta: nota fiscal de serviço pela tela ou pela API",
   description:
-    "Emita NFS-e no padrão nacional e NF-e de produto com o certificado A1 da sua empresa, pelo painel ou direto do seu sistema, com webhook e chave por loja. Código aberto.",
+    "Emita NFS-e no padrão nacional e NF-e de produto com o certificado A1 da sua empresa, pelo painel ou direto do seu sistema, com webhook e chave por loja.",
   openGraph: {
     title: "Nota Aberta",
-    description: "NFS-e e NF-e pela tela ou pela API, com webhook e chave por loja. Código aberto.",
+    description: "NFS-e e NF-e pela tela ou pela API, com webhook e chave por loja.",
     locale: "pt_BR",
     type: "website",
   },
