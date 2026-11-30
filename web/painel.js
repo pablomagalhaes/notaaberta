@@ -506,7 +506,9 @@ async function notasNfe(eid) {
   $("#nfe-notas").innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Destinatário</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((n) => `<tr><td>${esc(n.criada.slice(0, 16).replace("T", " "))}</td><td>${esc(n.destinatario)}</td><td class="num">${brl(n.valor)}</td>
       <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS_NFE[n.status] || n.status)} · série ${esc(n.serie)} nº ${esc(n.numero)}${["emitida", "cancelada"].includes(n.status) && n.chave ? ` · <a href="${base}/${esc(n.id)}/pdf" target="_blank" rel="noopener">DANFE</a> · <a href="${base}/${esc(n.id)}/xml">XML</a>` : ""}
-        ${(n.eventos || []).filter((e) => e.tem_xml).map((e) => ` · <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">${e.tipo === "cancelamento" ? "XML do cancelamento" : `XML da carta ${esc(e.sequencia)}`}</a>`).join("")}
+        ${(n.eventos || []).filter((e) => e.tem_xml).map((e) => e.tipo === "cancelamento"
+          ? ` · <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">XML do cancelamento</a>`
+          : ` · Carta ${esc(e.sequencia)}: <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/pdf" target="_blank" rel="noopener">PDF</a> / <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">XML</a>`).join("")}
         ${n.status === "emitida" ? `<span class="acoes-nota"><button type="button" class="secundario mini" data-cce="${esc(n.id)}" data-num="${esc(n.numero)}">Carta de correção</button>
           <button type="button" class="secundario mini" data-canc-nfe="${esc(n.id)}" data-num="${esc(n.numero)}">Cancelar</button></span>` : ""}${errosHtml(n)}</td></tr>`).join("")}
     </tbody></table>` : '<p class="dica">Nenhuma NF-e ainda.</p>';

@@ -378,6 +378,14 @@ class EmissorNfe:
             raise Erro(404, "nota_nao_encontrada", "NF-e não encontrada nesta empresa")
         return self.nota_por_id(linha[0])
 
+    def emitente_impressao(self, usuario_id: str, empresa_id: str) -> dict:
+        """Cabeçalho do DACCE: nome, endereço e IE do cadastro da NF-e da empresa."""
+        emp, cad = self.c.empresa(usuario_id, empresa_id), self.cadastro(usuario_id, empresa_id)
+        rua = ", ".join(x for x in (cad.get("logradouro"), cad.get("numero")) if x)
+        return {"nome": emp["razao"], "end": rua + (f" - {cad['complemento']}" if cad.get("complemento") else ""),
+                "bairro": cad.get("bairro", ""), "cep": cad.get("cep", ""), "cidade": cad.get("municipio", ""),
+                "uf": cad.get("uf", ""), "fone": cad.get("telefone", ""), "ie": cad.get("ie", "")}
+
     def eventos(self, usuario_id: str, empresa_id: str, nota_id: str) -> list[dict]:
         n = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
         linhas = self.c.bd.execute("select id from nfe_eventos where nota_id = ? order by tipo, sequencia", (n["id"],))

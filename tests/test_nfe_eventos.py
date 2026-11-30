@@ -298,6 +298,8 @@ def test_rotas_da_api_e_ferramentas_do_mcp(amb):
     assert st == 200 and lista["eventos"][0]["tipo"] == "carta_correcao"
     st, xml = chamar("GET", base + f"/eventos/{lista['eventos'][0]['id']}/xml")
     assert st == 200 and b"<procEventoNFe" in xml
+    st, pdf = chamar("GET", base + f"/eventos/{lista['eventos'][0]['id']}/pdf")
+    assert st == 200 and pdf[:5] == b"%PDF-"
     with pytest.raises(mcp.ErroFerramenta):
         mcp.executar_conta("cancelar_nfe", {"empresa_id": amb["e"]["id"], "nota_id": amb["nota"]["id"],
                                             "motivo": "Venda desfeita pelo cliente"}, conta_mcp)

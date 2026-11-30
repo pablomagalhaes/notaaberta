@@ -91,6 +91,16 @@ def danfe(nfe_proc: str) -> bytes:
     return bytes(Danfe(xml=nfe_proc).output())
 
 
+def dacce(proc_evento: str, emitente: dict) -> bytes:
+    """DACCE (PDF da carta de correção) pela BrazilFiscalReport, a partir do procEventoNFe registrado. O documento
+    oficial continua sendo o XML; o PDF é a representação gráfica que o contador e o cliente leem."""
+    try:
+        from brazilfiscalreport.dacce import DaCCe
+    except ImportError:
+        raise Erro(503, "dacce_desligado", "o gerador de PDF da carta de correção não está instalado; baixe o XML") from None
+    return bytes(DaCCe(xml=proc_evento, emitente=emitente).output())
+
+
 def danfse(nfse_xml: str, env: dict) -> bytes:
     """PDF oficial da NFS-e pelo DANFSe Service da Receita (Go), que roda ao lado em DANFSE_URL."""
     import urllib.error
@@ -392,10 +402,15 @@ class Conta:
             return Resultado(200 if feito else 202, r)
         if len(resto) == 2 and resto[1] == "eventos" and m == "GET":
             return Resultado(200, {"eventos": e.eventos(u["id"], eid, resto[0])})
-        if len(resto) == 4 and resto[1] == "eventos" and resto[3] == "xml" and m == "GET":
+        if len(resto) == 4 and resto[1] == "eventos" and resto[3] in ("xml", "pdf") and m == "GET":
             nota, ev, xml = e.evento_xml(u["id"], eid, resto[0], resto[2])
-            nome = f"{nota['chave']}-{'canc' if ev['tipo'] == '110111' else 'cce' + str(ev['sequencia'])}.xml"
-            return Resultado(200, bruto=xml.encode(), tipo="application/xml", arquivo=nome)
+            nome = f"{nota['chave']}-{'canc' if ev['tipo'] == '110111' else 'cce' + str(ev['sequencia'])}"
+            if resto[3] == "xml":
+                return Resultado(200, bruto=xml.encode(), tipo="application/xml", arquivo=nome + ".xml")
+            if ev["tipo"] != "110110":
+                raise Erro(404, "sem_pdf", "só a carta de correção tem PDF (DACCE); o cancelamento é só o XML")
+            return Resultado(200, bruto=dacce(xml, e.emitente_impressao(u["id"], eid)), tipo="application/pdf",
+                             arquivo=nome + ".pdf")
         if len(resto) == 2 and resto[1] in ("xml", "pdf") and m == "GET":
             chave, xml = e.xml(u["id"], eid, resto[0])
             if resto[1] == "xml":
