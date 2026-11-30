@@ -491,8 +491,13 @@ async function carregarNfe(eid) {
   const cad = await api("GET", `/conta/empresas/${eid}/nfe/cadastro`);
   for (const k of ["ie", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "municipio", "serie_teste", "serie_producao"]) fCad[k].value = cad[k] || "";
   fCad.proximo_producao.placeholder = String(cad.proximo_producao);
-  const regimeOk = ["simples", "mei"].includes(cad.regime);
-  $("#nfe-cadastro-resumo").textContent = !regimeOk ? "Esta empresa é do regime normal: a NF-e por aqui ainda é só para Simples Nacional e MEI."
+  const regimeOk = ["simples", "mei", "normal"].includes(cad.regime);
+  if (REGIME_NFE !== cad.regime) {  // tributação dos itens muda com o regime: recomeça a tabela
+    REGIME_NFE = cad.regime;
+    $("#th-trib").textContent = cad.regime === "normal" ? "Tributação" : "CSOSN";
+    $("#nfe-itens").innerHTML = ""; linhaItem();
+  }
+  $("#nfe-cadastro-resumo").textContent = !regimeOk ? "Regime da empresa sem NF-e por aqui."
     : cad.pronto ? `Cadastro da NF-e: pronto (${cad.uf}, série de teste ${cad.serie_teste || 1}, próxima com valor fiscal nº ${cad.proximo_producao})`
     : "Cadastro da NF-e: falta preencher (inscrição estadual e endereço)";
   $("#nfe-cadastro-caixa").open = regimeOk && !cad.pronto;
@@ -577,25 +582,71 @@ async function cartaCorrecao(eid, nid, numero) {
   notasNfe(eid);
 }
 
+// Regime normal: o contador define CST e alíquotas; o sistema monta e calcula. Item novo copia o anterior.
+let REGIME_NFE = null;
+const CST_ICMS_OPC = [["00", "00 · tributada"], ["20", "20 · com redução da base"], ["40", "40 · isenta"], ["41", "41 · não tributada"],
+  ["50", "50 · suspensão"], ["60", "60 · ST cobrada antes"]];
+const CST_PIS_OPC = [["01", "01 · alíquota básica"], ["02", "02 · alíquota diferenciada"], ["04", "04 · monofásica"], ["05", "05 · ST"],
+  ["06", "06 · alíquota zero"], ["07", "07 · isenta"], ["08", "08 · sem incidência"], ["09", "09 · suspensão"], ["49", "49 · outras"], ["99", "99 · outras"]];
+const opcoes = (lista, v) => lista.map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${esc(t)}</option>`).join("");
+function campoTributacao(t = {}) {
+  return `<div class="trib-grade">
+    <label>CST ICMS <select name="i_cst_icms">${opcoes(CST_ICMS_OPC, t.cst_icms || "00")}</select></label>
+    <label>Alíquota ICMS (%) <input name="i_aliq_icms" inputmode="decimal" value="${esc(t.aliquota_icms || "")}" placeholder="18"></label>
+    <label>Redução da base (%) <input name="i_red_bc" inputmode="decimal" value="${esc(t.reducao_bc_icms || "")}" placeholder="só CST 20"></label>
+    <label>FCP (%) <input name="i_fcp" inputmode="decimal" value="${esc(t.aliquota_fcp || "")}" placeholder="opcional"></label>
+    <label>CST PIS <select name="i_cst_pis">${opcoes(CST_PIS_OPC, t.cst_pis || "01")}</select></label>
+    <label>Alíquota PIS (%) <input name="i_aliq_pis" inputmode="decimal" value="${esc(t.aliquota_pis || "")}" placeholder="0,65"></label>
+    <label>CST COFINS <select name="i_cst_cofins">${opcoes(CST_PIS_OPC, t.cst_cofins || "01")}</select></label>
+    <label>Alíquota COFINS (%) <input name="i_aliq_cofins" inputmode="decimal" value="${esc(t.aliquota_cofins || "")}" placeholder="3"></label>
+  </div>`;
+}
+// No regime normal cada item tem duas linhas: a do produto e, logo abaixo, a da tributação (largura toda).
+const linhasDeItem = () => [...$("#nfe-itens").children].filter((tr) => tr.classList.contains("item-nfe"));
+function tributacaoDaLinha(tr) {
+  const det = tr.nextElementSibling && tr.nextElementSibling.classList.contains("trib-linha") ? tr.nextElementSibling : tr;
+  const v = (n) => (det.querySelector(`[name="${n}"]`) || {}).value || "";
+  return { cst_icms: v("i_cst_icms"), aliquota_icms: v("i_aliq_icms"), reducao_bc_icms: v("i_red_bc"), aliquota_fcp: v("i_fcp"),
+    cst_pis: v("i_cst_pis"), aliquota_pis: v("i_aliq_pis"), cst_cofins: v("i_cst_cofins"), aliquota_cofins: v("i_aliq_cofins") };
+}
+
 function linhaItem(item = {}) {
   const tr = document.createElement("tr");
+  tr.className = "item-nfe";
+  const anterior = linhasDeItem().pop();
+  const normal = REGIME_NFE === "normal";
+  const trib = normal ? '<button type="button" class="secundario mini ver-trib" aria-expanded="true"></button>'
+    : '<select name="i_csosn" aria-label="CSOSN"><option>102</option><option>103</option><option>300</option><option>400</option><option>500</option></select>';
   tr.innerHTML = `<td><input name="i_codigo" maxlength="60" required placeholder="Código" aria-label="Código" value="${esc(item.codigo || "")}"></td>
     <td><input name="i_descricao" maxlength="120" required placeholder="Descrição" aria-label="Descrição" value="${esc(item.descricao || "")}"></td>
     <td><input name="i_ncm" inputmode="numeric" required placeholder="NCM (8 dígitos)" aria-label="NCM" value="${esc(item.ncm || "")}"></td>
     <td><input name="i_quantidade" inputmode="decimal" required placeholder="Qtd." aria-label="Quantidade" value="${esc(item.quantidade || "1")}"></td>
     <td><input name="i_valor" inputmode="decimal" required placeholder="Valor un. (R$)" aria-label="Valor unitário" value="${esc(item.valor_unitario || "")}"></td>
-    <td><select name="i_csosn" aria-label="CSOSN"><option>102</option><option>103</option><option>300</option><option>400</option><option>500</option></select></td>
+    <td>${trib}</td>
     <td><button type="button" class="secundario mini" aria-label="Tirar item">×</button></td>`;
-  tr.querySelector("button").onclick = () => { if ($("#nfe-itens").children.length > 1) { tr.remove(); totalNfe(); } };
+  const det = normal ? document.createElement("tr") : null;
+  if (det) { det.className = "trib-linha"; det.innerHTML = `<td colspan="7">${campoTributacao(anterior ? tributacaoDaLinha(anterior) : item)}</td>`; }
+  tr.querySelector('button[aria-label="Tirar item"]').onclick = () => {
+    if (linhasDeItem().length > 1) { if (det) det.remove(); tr.remove(); totalNfe(); } };
   tr.querySelectorAll("input").forEach((i) => i.addEventListener("input", totalNfe));
+  if (det) {
+    const botao = tr.querySelector(".ver-trib");
+    const resumo = () => { const t = tributacaoDaLinha(tr); botao.textContent = `${t.cst_icms} · ${t.aliquota_icms || "?"}%`;
+      botao.title = `CST ICMS ${t.cst_icms}, alíquota ${t.aliquota_icms || "?"}%: clique para mostrar ou esconder a tributação`; };
+    botao.onclick = () => { det.hidden = !det.hidden; botao.setAttribute("aria-expanded", String(!det.hidden)); };
+    det.addEventListener("input", resumo); det.addEventListener("change", resumo);
+    $("#nfe-itens").appendChild(tr); $("#nfe-itens").appendChild(det); resumo();
+    return;
+  }
   $("#nfe-itens").appendChild(tr);
 }
 
 function itensDoForm() {
-  return [...$("#nfe-itens").children].map((tr) => ({ codigo: tr.querySelector('[name="i_codigo"]').value.trim(),
+  return linhasDeItem().map((tr) => ({ codigo: tr.querySelector('[name="i_codigo"]').value.trim(),
     descricao: tr.querySelector('[name="i_descricao"]').value.trim(), ncm: tr.querySelector('[name="i_ncm"]').value.replace(/\D/g, ""),
     quantidade: tr.querySelector('[name="i_quantidade"]').value.trim(), valor_unitario: tr.querySelector('[name="i_valor"]').value.trim(),
-    csosn: tr.querySelector('[name="i_csosn"]').value }));
+    ...(REGIME_NFE === "normal" ? Object.fromEntries(Object.entries(tributacaoDaLinha(tr)).map(([k, v]) => [k, v.replace(",", ".")]))
+      : { csosn: tr.querySelector('[name="i_csosn"]').value }) }));
 }
 
 function totalNfe() {

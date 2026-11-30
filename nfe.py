@@ -9,8 +9,11 @@ Mantidas as regras que aquele emissor aprendeu na SEFAZ:
   - frete rateado pelos itens, com o último fechando a conta (regras 534/535);
   - a situação ATUAL de uma nota é o cStat do retConsSitNFe, nunca o do protNFe guardado dentro dele.
 
-Escopo desta versão: Simples Nacional e MEI (CRT 1 e 4), ICMS por CSOSN 102/103/300/400/500, PIS/Cofins CST 49 sem
-destaque. Regime normal (CRT 3) é recusado antes de ir à SEFAZ: ICMS próprio, ST e difal pedem outro desenho.
+Escopo: Simples Nacional e MEI (CRT 1 e 4), ICMS por CSOSN 102/103/300/400/500, PIS/Cofins CST 49 sem destaque; e
+regime normal (CRT 3, Lucro Presumido e Real) com ICMS CST 00, 20, 40, 41, 50 e 60 (FCP opcional) e PIS/Cofins por
+alíquota (01, 02), sem incidência (04 a 09) ou outras (49, 99). A tributação de cada item é a que vem no pedido (quem
+decide é o contador); aqui só se monta e se calcula. Recusado antes de ir à SEFAZ: ST calculada na nota (CST 10, 30,
+70, 90), diferimento (51), IPI e venda interestadual a consumidor final não contribuinte (DIFAL).
 As autorizadoras das 27 UFs estão em `sefaz_nfe.json` (gerado da nfelib 3.3); só a SVRS foi medida emitindo.
 """
 from __future__ import annotations
@@ -40,7 +43,13 @@ CUF = {"RO": "11", "AC": "12", "AM": "13", "RR": "14", "PA": "15", "AP": "16", "
        "CE": "23", "RN": "24", "PB": "25", "PE": "26", "AL": "27", "SE": "28", "BA": "29", "MG": "31", "ES": "32",
        "RJ": "33", "SP": "35", "PR": "41", "SC": "42", "RS": "43", "MS": "50", "MT": "51", "GO": "52", "DF": "53"}
 UF_DO_CUF = {v: k for k, v in CUF.items()}
-CRT = {"simples": "1", "mei": "4"}
+CRT = {"simples": "1", "mei": "4", "normal": "3"}
+CST_ICMS = ("00", "20", "40", "41", "50", "60")
+CST_ICMS_FORA = {"10": "ST calculada na própria nota", "30": "ST calculada na própria nota",
+                 "70": "redução com ST na própria nota", "90": "ST ou outras situações (CST 90)", "51": "diferimento"}
+CST_PIS_ALIQ = ("01", "02")
+CST_PIS_NT = ("04", "05", "06", "07", "08", "09")
+CST_PIS_OUTR = ("49", "99")
 CSOSN = ("102", "103", "300", "400", "500")
 # tPag (NT 2020.006 e 2023.004). 90 = sem pagamento (vPag 0); 99 = outros (exige xPag).
 PAGAMENTOS = {"dinheiro": "01", "cheque": "02", "credito": "03", "debito": "04", "vale_alimentacao": "10",
@@ -204,6 +213,15 @@ class Item:
     csosn: str = "102"
     origem: str = "0"
     cest: str = ""
+    # regime normal (CRT 3): percentuais como no XML (18 = 18%)
+    cst_icms: str = ""
+    aliquota_icms: Decimal = Decimal(0)
+    reducao_bc_icms: Decimal = Decimal(0)
+    aliquota_fcp: Decimal = Decimal(0)
+    cst_pis: str = ""
+    aliquota_pis: Decimal = Decimal(0)
+    cst_cofins: str = ""
+    aliquota_cofins: Decimal = Decimal(0)
 
     @property
     def total(self) -> Decimal:
@@ -238,7 +256,8 @@ def montar(v: Venda) -> tuple[str, str]:
     """(chave de acesso, XML canônico sem assinatura)."""
     e, d = v.emitente, v.destinatario
     if e.regime not in CRT:
-        raise NfeInvalida("NF-e por aqui é para Simples Nacional e MEI; regime normal ainda não (ICMS próprio e ST)")
+        raise NfeInvalida("regime do emitente: simples, mei ou normal")
+    normal = e.regime == "normal"
     if not cnpj_valido(e.cnpj):
         raise NfeInvalida("CNPJ do emitente inválido")
     if not re.fullmatch(r"\d{2,14}", _dig(e.ie)):
@@ -257,7 +276,9 @@ def montar(v: Venda) -> tuple[str, str]:
     for n, it in enumerate(v.itens, 1):
         if not re.fullmatch(r"\d{8}", _dig(it.ncm)):
             raise NfeInvalida(f"item {n}: NCM tem 8 dígitos")
-        if it.csosn not in CSOSN:
+        if normal:
+            _validar_normal(n, it)
+        elif it.csosn not in CSOSN:
             raise NfeInvalida(f"item {n}: CSOSN aceito aqui: {', '.join(CSOSN)}")
         if it.cfop and not re.fullmatch(r"[56]\d{3}", it.cfop):
             raise NfeInvalida(f"item {n}: CFOP de saída começa com 5 (dentro da UF) ou 6 (fora)")
@@ -273,6 +294,9 @@ def montar(v: Venda) -> tuple[str, str]:
     ie_dest = "" if d.ie.strip().upper() in ("", "ISENTO") else _dig(d.ie)
     contribuinte = bool(ie_dest)
     dentro = uf_e == uf_d
+    if normal and not dentro and not contribuinte and any(it.cst_icms in ("00", "20") for it in v.itens):
+        raise NfeInvalida("venda para consumidor final não contribuinte de outra UF exige o DIFAL (EC 87/2015), que "
+                          "ainda não é calculado aqui")
 
     total_prod = sum((i.total for i in v.itens), Decimal(0))
     frete = v.frete.quantize(Decimal("0.01"), ROUND_HALF_UP)
@@ -307,6 +331,7 @@ def montar(v: Venda) -> tuple[str, str]:
             _el("xNome", XNOME_HOMOLOGACAO if not v.producao else _texto(d.nome, 60)), d.endereco.xml("enderDest"),
             _el("indIEDest", "1" if contribuinte else "9"), _opt("IE", ie_dest), _opt("email", _texto(d.email, 60))]
     dets = []
+    somas = {k: Decimal(0) for k in ("vBC", "vICMS", "vFCP", "vPIS", "vCOFINS")}
     for n, (it, f) in enumerate(zip(v.itens, fretes), 1):
         cfop = it.cfop or ("5102" if dentro else "6102")
         if (cfop[0] == "5") != dentro:
@@ -317,26 +342,99 @@ def montar(v: Venda) -> tuple[str, str]:
                 _el("qCom", dq(it.quantidade, 4)), _el("vUnCom", dq(it.valor_unitario, 10)), _el("vProd", d2(it.total)),
                 _el("cEANTrib", gtin), _el("uTrib", _texto(it.unidade, 6)), _el("qTrib", dq(it.quantidade, 4)),
                 _el("vUnTrib", dq(it.valor_unitario, 10)), _opt("vFrete", d2(f) if f else ""), _el("indTot", "1")]
-        # ICMSSN102 vale para 102, 103, 300 e 400; o 500 (ST cobrada antes) tem grupo próprio, só orig+CSOSN.
-        grupo = "ICMSSN500" if it.csosn == "500" else "ICMSSN102"
-        imposto = [_el("ICMS", [_el(grupo, [_el("orig", it.origem), _el("CSOSN", it.csosn)])])]
-        for trib in ("PIS", "COFINS"):
-            imposto.append(_el(trib, [_el(f"{trib}Outr", [_el("CST", "49"), _el("vBC", "0.00"), _el(f"p{trib}", "0.0000"),
-                                                            _el(f"v{trib}", "0.00")])]))
+        if normal:
+            imposto, valores = _impostos_normal(it, it.total + f)
+            for k, val in valores.items():
+                somas[k] += val
+        else:
+            # ICMSSN102 vale para 102, 103, 300 e 400; o 500 (ST cobrada antes) tem grupo próprio, só orig+CSOSN.
+            grupo = "ICMSSN500" if it.csosn == "500" else "ICMSSN102"
+            imposto = [_el("ICMS", [_el(grupo, [_el("orig", it.origem), _el("CSOSN", it.csosn)])])]
+            for trib in ("PIS", "COFINS"):
+                imposto.append(_el(trib, [_el(f"{trib}Outr", [_el("CST", "49"), _el("vBC", "0.00"), _el(f"p{trib}", "0.0000"),
+                                                                _el(f"v{trib}", "0.00")])]))
         dets.append(f'<det nItem="{n}">' + _el("prod", prod) + _el("imposto", imposto) + "</det>")
     zero = "0.00"
-    tot = [_el(t, zero) for t in ("vBC", "vICMS", "vICMSDeson", "vFCP", "vBCST", "vST", "vFCPST", "vFCPSTRet")]
+    tot = [_el("vBC", d2(somas["vBC"])), _el("vICMS", d2(somas["vICMS"])), _el("vICMSDeson", zero),
+           _el("vFCP", d2(somas["vFCP"]))]
+    tot += [_el(t, zero) for t in ("vBCST", "vST", "vFCPST", "vFCPSTRet")]
     tot += [_el("vProd", d2(total_prod)), _el("vFrete", d2(frete))]
-    tot += [_el(t, zero) for t in ("vSeg", "vDesc", "vII", "vIPI", "vIPIDevol", "vPIS", "vCOFINS", "vOutro")]
+    tot += [_el(t, zero) for t in ("vSeg", "vDesc", "vII", "vIPI", "vIPIDevol")]
+    tot += [_el("vPIS", d2(somas["vPIS"])), _el("vCOFINS", d2(somas["vCOFINS"])), _el("vOutro", zero)]
     tot += [_el("vNF", d2(vnf))]
     pag = [_el("detPag", [_el("indPag", "0"), _el("tPag", PAGAMENTOS[p.forma]),
                           _opt("xPag", _texto(p.descricao, 60) if p.forma == "outros" else ""),
                           _el("vPag", d2(p.valor))]) for p in v.pagamentos]
-    texto = " ".join(x for x in (TEXTO_MEI if e.regime == "mei" else TEXTO_SIMPLES, _texto(v.informacoes, 4000)) if x)
+    aviso = "" if normal else (TEXTO_MEI if e.regime == "mei" else TEXTO_SIMPLES)
+    texto = " ".join(x for x in (aviso, _texto(v.informacoes, 4000)) if x)
     corpo = "".join([_el("ide", ide), _el("emit", emit), _el("dest", dest), *dets, _el("total", [_el("ICMSTot", tot)]),
                      _el("transp", [_el("modFrete", "0" if frete else "9")]), _el("pag", pag),
-                     _el("infAdic", [_el("infCpl", texto[:5000])])])
+                     *([_el("infAdic", [_el("infCpl", texto[:5000])])] if texto else [])])
     return chave, f'<NFe xmlns="{NS}"><infNFe Id="NFe{chave}" versao="4.00">{corpo}</infNFe></NFe>'
+
+
+def _pct(v: Decimal) -> str:
+    return dq(v, 4)
+
+
+def _val(base: Decimal, aliquota: Decimal) -> Decimal:
+    return (base * aliquota / 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
+
+
+def _validar_normal(n: int, it: Item) -> None:
+    if it.cst_icms in CST_ICMS_FORA:
+        raise NfeInvalida(f"item {n}: CST {it.cst_icms} ({CST_ICMS_FORA[it.cst_icms]}) ainda não é emitido aqui")
+    if it.cst_icms not in CST_ICMS:
+        raise NfeInvalida(f"item {n}: no regime normal informe cst_icms ({', '.join(CST_ICMS)})")
+    if it.cst_icms in ("00", "20") and not 0 < it.aliquota_icms <= 100:
+        raise NfeInvalida(f"item {n}: CST {it.cst_icms} pede aliquota_icms (ex.: 18)")
+    if it.cst_icms == "20" and not 0 < it.reducao_bc_icms < 100:
+        raise NfeInvalida(f"item {n}: CST 20 pede reducao_bc_icms (percentual de redução da base, ex.: 33.33)")
+    if it.aliquota_fcp and (it.cst_icms not in ("00", "20") or not 0 < it.aliquota_fcp <= 4):
+        raise NfeInvalida(f"item {n}: aliquota_fcp só com CST 00 ou 20, até 4%")
+    for trib, cst, aliq in (("pis", it.cst_pis, it.aliquota_pis), ("cofins", it.cst_cofins, it.aliquota_cofins)):
+        if cst not in CST_PIS_ALIQ + CST_PIS_NT + CST_PIS_OUTR:
+            raise NfeInvalida(f"item {n}: no regime normal informe cst_{trib} (01, 02, 04 a 09, 49 ou 99)")
+        if cst in CST_PIS_ALIQ and not 0 < aliq <= 100:
+            raise NfeInvalida(f"item {n}: CST {cst} de {trib.upper()} pede aliquota_{trib} (ex.: {'0.65' if trib == 'pis' else '3'})")
+        if aliq < 0 or aliq > 100:
+            raise NfeInvalida(f"item {n}: aliquota_{trib} entre 0 e 100")
+
+
+def _impostos_normal(it: Item, operacao: Decimal) -> tuple[list[str], dict]:
+    """Grupos ICMS, PIS e COFINS de um item do regime normal. `operacao` = valor do produto + frete rateado, a base
+    do ICMS (modBC 3, valor da operação) e do PIS/Cofins."""
+    valores = {"vBC": Decimal(0), "vICMS": Decimal(0), "vFCP": Decimal(0), "vPIS": Decimal(0), "vCOFINS": Decimal(0)}
+    cst = it.cst_icms
+    if cst in ("00", "20"):
+        bc = operacao if cst == "00" else (operacao * (100 - it.reducao_bc_icms) / 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        vicms = _val(bc, it.aliquota_icms)
+        grupo = [_el("orig", it.origem), _el("CST", cst), _el("modBC", "3")]
+        if cst == "20":
+            grupo.append(_el("pRedBC", _pct(it.reducao_bc_icms)))
+        grupo += [_el("vBC", d2(bc)), _el("pICMS", _pct(it.aliquota_icms)), _el("vICMS", d2(vicms))]
+        if it.aliquota_fcp:
+            vfcp = _val(bc, it.aliquota_fcp)
+            grupo += ([_el("pFCP", _pct(it.aliquota_fcp)), _el("vFCP", d2(vfcp))] if cst == "00" else
+                      [_el("vBCFCP", d2(bc)), _el("pFCP", _pct(it.aliquota_fcp)), _el("vFCP", d2(vfcp))])
+            valores["vFCP"] = vfcp
+        valores["vBC"], valores["vICMS"] = bc, vicms
+        icms = _el(f"ICMS{cst}", grupo)
+    elif cst == "60":
+        icms = _el("ICMS60", [_el("orig", it.origem), _el("CST", cst)])
+    else:  # 40, 41, 50
+        icms = _el("ICMS40", [_el("orig", it.origem), _el("CST", cst)])
+    imposto = [_el("ICMS", [icms])]
+    for trib, cst_t, aliq in (("PIS", it.cst_pis, it.aliquota_pis), ("COFINS", it.cst_cofins, it.aliquota_cofins)):
+        if cst_t in CST_PIS_NT:
+            imposto.append(_el(trib, [_el(f"{trib}NT", [_el("CST", cst_t)])]))
+            continue
+        valor = _val(operacao, aliq)
+        nome = f"{trib}Aliq" if cst_t in CST_PIS_ALIQ else f"{trib}Outr"
+        imposto.append(_el(trib, [_el(nome, [_el("CST", cst_t), _el("vBC", d2(operacao)), _el(f"p{trib}", _pct(aliq)),
+                                             _el(f"v{trib}", d2(valor))])]))
+        valores[f"v{trib}"] = valor
+    return imposto, valores
 
 
 def assinar(xml: str, chave_privada, certificado) -> str:

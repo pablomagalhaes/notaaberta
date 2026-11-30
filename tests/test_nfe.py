@@ -294,13 +294,13 @@ def test_proximo_numero_continua_de_outro_sistema_e_nunca_desce(amb):
     assert _emitir(amb)["numero"] == 39
 
 
-def test_regime_normal_recusa_antes_de_falar_com_a_sefaz(amb):
+def test_regime_normal_sem_tributacao_do_item_recusa_antes_de_falar_com_a_sefaz(amb):
     c, em, u, _ = amb
     e2 = c.cadastrar_empresa(u, "11222333000181", "Normal", 3304557, "normal")
     em.salvar_cadastro(u, e2["id"], CADASTRO)
     with pytest.raises(contas.Erro) as e:
         em.emitir(u, e2["id"], PEDIDO, limite_mes=None, mestra=MESTRA)
-    assert e.value.codigo == "regime_sem_nfe" and SefazFalsa.enviadas == []
+    assert e.value.codigo == "tributacao_invalida" and "cst_icms" in e.value.mensagem and SefazFalsa.enviadas == []
 
 
 def test_servidor_sem_producao_recusa_nota_fiscal(amb):

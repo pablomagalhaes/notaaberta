@@ -235,10 +235,16 @@ class EmissorNfe:
             return self.publica(existente)
         cad = self.cadastro(usuario_id, empresa_id)
         if emp["regime"] not in nfe.CRT:
-            raise Erro(422, "regime_sem_nfe", "NF-e por aqui é para Simples Nacional e MEI; regime normal ainda não")
+            raise Erro(422, "regime_sem_nfe", "regime da empresa sem NF-e por aqui")
         if not cad["pronto"]:
             raise Erro(409, "cadastro_nfe_incompleto", "preencha o cadastro da NF-e da empresa (IE e endereço) antes")
         p = self._validar(pedido)
+        if emp["regime"] == "normal":  # tributação do item conferida antes de gastar número e cota
+            try:
+                for n, i in enumerate(p["itens"], 1):
+                    nfe._validar_normal(n, self._item(i))
+            except nfe.NfeInvalida as e:
+                raise Erro(422, "tributacao_invalida", str(e)) from None
         if p["producao"] and not self.producao:
             raise Erro(403, "producao_desligada", "este servidor só emite nota de teste (sem valor fiscal)")
         if existente and bool(existente["producao"]) != p["producao"]:
@@ -297,7 +303,13 @@ class EmissorNfe:
                         quantidade=nfe._dec(i.get("quantidade") or 1, "quantidade"),
                         valor_unitario=nfe._dec(i.get("valor_unitario"), "valor_unitario"), unidade=str(i.get("unidade") or "UN"),
                         gtin=str(i.get("gtin") or ""), cfop=str(i.get("cfop") or ""), csosn=str(i.get("csosn") or "102"),
-                        origem=str(i.get("origem") or "0"), cest=str(i.get("cest") or ""))
+                        origem=str(i.get("origem") or "0"), cest=str(i.get("cest") or ""),
+                        cst_icms=str(i.get("cst_icms") or ""), aliquota_icms=nfe._dec(i.get("aliquota_icms") or 0, "aliquota_icms"),
+                        reducao_bc_icms=nfe._dec(i.get("reducao_bc_icms") or 0, "reducao_bc_icms"),
+                        aliquota_fcp=nfe._dec(i.get("aliquota_fcp") or 0, "aliquota_fcp"),
+                        cst_pis=str(i.get("cst_pis") or ""), aliquota_pis=nfe._dec(i.get("aliquota_pis") or 0, "aliquota_pis"),
+                        cst_cofins=str(i.get("cst_cofins") or ""),
+                        aliquota_cofins=nfe._dec(i.get("aliquota_cofins") or 0, "aliquota_cofins"))
 
     def _venda(self, emp: dict, cad: dict, nota: dict) -> nfe.Venda:
         p, d = nota["pedido"], nota["pedido"]["destinatario"]

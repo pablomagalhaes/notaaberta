@@ -139,7 +139,10 @@ CONTA_FERRAMENTAS = [
                      "properties": {"empresa_id": {"type": "string"}, "dados": {"type": "object"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}},
     {"name": "emitir_nfe",
-     "description": "Emite uma NF-e de produto (modelo 55) pela SEFAZ da UF da empresa, para Simples Nacional e MEI. "
+     "description": "Emite uma NF-e de produto (modelo 55) pela SEFAZ da UF da empresa: Simples Nacional, MEI e regime "
+                    "normal (no normal, cada item leva cst_icms 00/20/40/41/50/60, aliquota_icms, reducao_bc_icms (CST 20), "
+                    "aliquota_fcp opcional, cst_pis/aliquota_pis e cst_cofins/aliquota_cofins; ST na nota, diferimento, IPI "
+                    "e DIFAL ainda não). "
                     "`ref` evita nota dupla. Status: emitida, recusada (erro da SEFAZ; não gasta número nem cota), "
                     "denegada ou desconhecida (sem resposta; chame de novo com o mesmo ref, que ele consulta a chave antes). "
                     "`ambiente`: teste (padrão, homologação, sem valor fiscal) ou producao.",
@@ -151,7 +154,9 @@ CONTA_FERRAMENTAS = [
                                                      "municipio_ibge, municipio, uf"},
                                     "itens": {"type": "array", "items": {"type": "object", "description": "codigo, descricao, "
                                               "ncm (8 dígitos), quantidade, valor_unitario, unidade, gtin, cfop (vazio = "
-                                              "5102/6102), csosn (102, 103, 300, 400, 500), origem, cest"}},
+                                              "5102/6102), csosn (102, 103, 300, 400, 500; Simples e MEI), origem, cest; regime normal: cst_icms, "
+                                              "aliquota_icms, reducao_bc_icms, aliquota_fcp, cst_pis, aliquota_pis, cst_cofins, "
+                                              "aliquota_cofins (percentuais, ex. 18)"}},
                                     "frete": {"type": "string"}, "presencial": {"type": "boolean"},
                                     "forma_pagamento": {"type": "string", "description": "pix (padrão), dinheiro, credito, "
                                                         "debito, boleto, deposito, transferencia, outros, sem_pagamento"},

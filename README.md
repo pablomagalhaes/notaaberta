@@ -194,7 +194,9 @@ seria uma segunda cópia da regra fiscal, e ela divergiria da oficial na primeir
 - [ ] Simples Nacional (motor 0.0.6 da Receita: já compila e sobe com a mesma base)
 - [x] **NF-e de produto (modelo 55) para qualquer empresa do Simples e MEI**, nas 27 UFs, com DANFE (20/11; homologação provada na SVRS)
 - [x] NF-e: cancelamento (110111) e carta de correção (110110) pela API, MCP e painel, com XML do evento e webhook `nfe.carta_correcao` (30/11)
-- [ ] NF-e: inutilização de numeração, regime normal e DACCE (PDF da carta de correção)
+- [x] NF-e: DACCE (PDF da carta de correção), inutilização de numeração com os números pulados por série e regime
+  normal (CRT 3: ICMS CST 00/20/40/41/50/60 com FCP, PIS/Cofins por alíquota) (30/11)
+- [ ] NF-e do regime normal: ST calculada na nota (CST 10/30/70/90), diferimento (51), IPI e DIFAL
 - [x] **IBS/CBS da Reforma na NFS-e**: classificação pelo NBS no motor oficial, CBS e IBS calculados pela Sefin na nota (20/11)
 - [x] Retenções na fonte para Lucro Real/Presumido e órgão público: ISS retido, IRRF, CSLL, INSS, PIS e Cofins (20/11)
 - [x] Cancelar nota pela tela, pela API e pelo MCP (`cancelar_nfse`; evento 101101 aceito pela Sefin em 18/11)

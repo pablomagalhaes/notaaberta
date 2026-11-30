@@ -92,7 +92,7 @@
 
     <section class="cartao" id="nfe">
       <h2>Nota de produto (NF-e)</h2>
-      <p class="dica">Venda de mercadoria, modelo 55, direto na SEFAZ do estado da empresa. Simples Nacional e MEI.</p>
+      <p class="dica">Venda de mercadoria, modelo 55, direto na SEFAZ do estado da empresa. Simples Nacional, MEI e regime normal (Lucro Presumido e Real; a tributação de cada item é a que o contador definir).</p>
       <label>Empresa <select name="empresa" id="nfe-empresa"></select></label>
       <details id="nfe-cadastro-caixa"><summary id="nfe-cadastro-resumo">Cadastro da NF-e da empresa</summary>
         <form id="f-nfe-cadastro" class="grade3">
@@ -125,7 +125,7 @@
         <label>Município <input name="municipio" readonly tabindex="-1" placeholder="sai do CEP"><input name="municipio_ibge" type="hidden"><input name="uf" type="hidden"></label>
         <p class="dica largo3" id="r-nfe-cep"></p>
         <div class="largo3">
-          <table class="itens-nfe"><thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th class="num">Qtd.</th><th class="num">Valor un. (R$)</th><th>CSOSN</th><th></th></tr></thead>
+          <table class="itens-nfe"><thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th class="num">Qtd.</th><th class="num">Valor un. (R$)</th><th id="th-trib">CSOSN</th><th></th></tr></thead>
             <tbody id="nfe-itens"></tbody></table>
           <button type="button" class="secundario mini" id="nfe-mais-item">+ item</button>
         </div>
