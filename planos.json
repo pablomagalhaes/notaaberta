@@ -1,0 +1,28 @@
+{
+  "_doc": "Planos desta instância. `null` em notas_mes ou empresas = sem limite. Para cobrar, acrescente um plano com `link_pagar` e configure PAGAR_URL/PAGAR_TOKEN (ver README). `sob_medida` com `texto` vazio esconde o cartão na página; preencha whatsapp (só dígitos, com 55) e email para mostrá-lo.",
+  "planos": [
+    {
+      "id": "gratis",
+      "nome": "Grátis",
+      "preco_mes": 0,
+      "notas_mes": null,
+      "empresas": null,
+      "api": true,
+      "teste_dias": 0,
+      "destaques": [
+        "Notas ilimitadas",
+        "Empresas (CNPJs) ilimitadas",
+        "API, webhook e MCP para o seu sistema ou agente de IA",
+        "Repetir, cancelar e PDF oficial da nota",
+        "Calculadora de CBS e IBS sem limite"
+      ],
+      "link_pagar": ""
+    }
+  ],
+  "sob_medida": {
+    "nome": "Sob medida",
+    "texto": "",
+    "whatsapp": "",
+    "email": ""
+  }
+}

@@ -1,0 +1,32 @@
+# Instância própria da Nota Aberta: emissor de NFS-e/NF-e, painel, API, webhook e MCP.
+#
+#   cp .env.example .env   # preencha os segredos
+#   docker compose up -d --build
+#   # http://localhost:8080
+#
+# O banco (contas, empresas, certificados cifrados, notas, webhooks) fica no volume `dados`.
+# Faça backup dele E guarde a NOTA_CHAVE_MESTRA: sem ela os certificados guardados não abrem.
+services:
+  nota-aberta:
+    build: .
+    image: nota-aberta:local
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file: .env
+    environment:
+      NOTA_DB: /data/nota.db
+    volumes:
+      - dados:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+volumes:
+  dados:
