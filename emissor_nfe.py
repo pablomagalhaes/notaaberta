@@ -14,6 +14,11 @@ Eventos (cancelamento 110111 e carta de correção 110110), com as mesmas salvag
     reenvia o MESMO evento (CC-e), e "duplicidade de evento" (573) vale como já registrado;
   - cancelar nota já cancelada devolve a nota, sem ir à SEFAZ; o prazo (24 h na regra geral) é a SEFAZ que decide;
   - a CC-e é cumulativa: cada nova carta (sequência 1 a 20) substitui a anterior e precisa trazer todas as correções.
+
+Inutilização (números que nunca viraram nota: recusas no meio da série, falhas, saltos de outro sistema):
+  - recusa faixa com número de nota emitida, denegada, pendente ou sem resposta; o número de nota recusada pode;
+  - faixa além do último número usado empurra a numeração para depois dela;
+  - nota recusada cujo número foi inutilizado ganha número novo quando é reenviada.
 """
 from __future__ import annotations
 
@@ -45,6 +50,11 @@ create table if not exists nfe_eventos (
   sequencia integer not null, status text not null, texto text not null, xml_assinado text not null default '',
   xml text not null default '', protocolo text not null default '', registrado_em text not null default '',
   erros text not null default '[]', criado text not null, atualizado text not null, unique (nota_id, tipo, sequencia));
+create table if not exists nfe_inutilizacoes (
+  id text primary key, empresa_id text not null references empresas(id) on delete cascade, producao integer not null,
+  serie integer not null, inicio integer not null, fim integer not null, status text not null, justificativa text not null,
+  xml_assinado text not null default '', xml text not null default '', protocolo text not null default '',
+  registrado_em text not null default '', erros text not null default '[]', criada text not null, atualizada text not null);
 """
 CADASTRO = ("ie", "fantasia", "logradouro", "numero", "complemento", "bairro", "cep", "municipio", "uf", "telefone",
             "serie_teste", "serie_producao")
@@ -242,7 +252,8 @@ class EmissorNfe:
         if existente:  # recusada ou pendente: tenta de novo com o pedido novo, no mesmo número se ele ainda for dela
             self.c.consumir_nota(empresa_id, limite_mes)
             nota = self._salvar(existente["id"], pedido=json.dumps(p, ensure_ascii=False), mes=mes_atual(), status="pendente")
-            if nota["serie"] != serie or self._ultimo(empresa_id, p["producao"], serie) < nota["numero"]:
+            if (nota["serie"] != serie or self._ultimo(empresa_id, p["producao"], serie) < nota["numero"]
+                    or self._inutilizado(empresa_id, p["producao"], serie, nota["numero"])):
                 nota = self._salvar(nota["id"], serie=serie, numero=self._reservar(empresa_id, p["producao"], serie))
         else:
             self.c.consumir_nota(empresa_id, limite_mes)
@@ -513,4 +524,151 @@ class EmissorNfe:
             ev = self._evento_por_id(ev_id)
         ev = self._enviar_evento(sefaz, nota, ev, chave_priv, cert, novo=True)
         return self._resposta_evento(nota["id"], ev)
+
+    # ------------------------------------------------------------------ inutilização de numeração
+
+    def _inutilizado(self, empresa_id: str, producao: bool, serie: int, numero: int) -> bool:
+        return bool(self.c.bd.execute(
+            "select 1 from nfe_inutilizacoes where empresa_id = ? and producao = ? and serie = ? and status = 'registrada' "
+            "and ? between inicio and fim", (empresa_id, int(producao), serie, numero)).fetchone())
+
+    def _inut_por_id(self, inut_id: str) -> dict:
+        i = dict(self.c.bd.execute("select * from nfe_inutilizacoes where id = ?", (inut_id,)).fetchone())
+        i["erros"] = json.loads(i["erros"])
+        return i
+
+    @staticmethod
+    def inut_publica(i: dict) -> dict:
+        return {"id": i["id"], "producao": bool(i["producao"]), "serie": i["serie"], "inicio": i["inicio"], "fim": i["fim"],
+                "status": i["status"], "justificativa": i["justificativa"], "protocolo": i["protocolo"],
+                "registrado_em": i["registrado_em"], "erros": i["erros"], "criada": i["criada"], "tem_xml": bool(i["xml"])}
+
+    def _salvar_inut(self, inut_id: str, **campos) -> dict:
+        campos["atualizada"] = _agora()
+        if "erros" in campos:
+            campos["erros"] = json.dumps(campos["erros"], ensure_ascii=False)
+        with self.c.trava:
+            self.c.bd.execute(f"update nfe_inutilizacoes set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
+                              (*campos.values(), inut_id))
+        return self._inut_por_id(inut_id)
+
+    def inutilizacoes(self, usuario_id: str, empresa_id: str) -> list[dict]:
+        self.c.empresa(usuario_id, empresa_id)
+        ids = self.c.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? order by criada desc limit 50",
+                                (empresa_id,)).fetchall()
+        return [self.inut_publica(self._inut_por_id(x[0])) for x in ids]
+
+    def inut_xml(self, usuario_id: str, empresa_id: str, inut_id: str) -> tuple[dict, str]:
+        self.c.empresa(usuario_id, empresa_id)
+        linha = self.c.bd.execute("select id from nfe_inutilizacoes where id = ? and empresa_id = ?", (inut_id, empresa_id)).fetchone()
+        i = self._inut_por_id(linha[0]) if linha else None
+        if not i or not i["xml"]:
+            raise Erro(404, "xml_indisponivel", "o XML existe só para inutilização homologada pela SEFAZ")
+        return i, i["xml"]
+
+    def lacunas(self, usuario_id: str, empresa_id: str) -> list[dict]:
+        """Números pulados por série e ambiente: até o último usado, sem nota viva e sem inutilização. É o que o
+        contador pede para inutilizar."""
+        self.c.empresa(usuario_id, empresa_id)
+        saida = []
+        for producao, serie, ultimo in self.c.bd.execute(
+                "select producao, serie, ultimo from nfe_numeracao where empresa_id = ? and ultimo > 0 order by producao desc, serie",
+                (empresa_id,)).fetchall():
+            usados = {r[0] for r in self.c.bd.execute(
+                "select numero from nfe_notas where empresa_id = ? and producao = ? and serie = ? and status in "
+                "('emitida', 'denegada', 'cancelada', 'desconhecida', 'pendente')", (empresa_id, producao, serie))}
+            for ini, fim in self.c.bd.execute("select inicio, fim from nfe_inutilizacoes where empresa_id = ? and producao = ? "
+                                              "and serie = ? and status = 'registrada'", (empresa_id, producao, serie)):
+                usados.update(range(ini, fim + 1))
+            baixo = max(1, ultimo - nfe.MAX_FAIXA_INUT + 1)
+            faltam = [n for n in range(baixo, ultimo + 1) if n not in usados]
+            faixas: list[list[int]] = []
+            for n in faltam:
+                if faixas and faixas[-1][1] == n - 1:
+                    faixas[-1][1] = n
+                else:
+                    faixas.append([n, n])
+            saida += [{"producao": bool(producao), "serie": serie, "inicio": a, "fim": b} for a, b in faixas]
+        return saida
+
+    def inutilizar(self, usuario_id: str, empresa_id: str, pedido: dict, *, mestra: bytes) -> dict:
+        emp = self.c.empresa(usuario_id, empresa_id)
+        cad = self.cadastro(usuario_id, empresa_id)
+        producao = str(pedido.get("ambiente", "teste")) == "producao"
+        if producao and not self.producao:
+            raise Erro(403, "producao_desligada", "este servidor só fala com o ambiente de teste da SEFAZ")
+        try:
+            serie = int(pedido.get("serie", cad["serie_producao" if producao else "serie_teste"] or 1))
+            inicio, fim = int(pedido.get("inicio")), int(pedido.get("fim", pedido.get("inicio")))
+        except (TypeError, ValueError):
+            raise Erro(422, "faixa_invalida", "informe serie, inicio e fim como números") from None
+        justificativa = nfe._texto(pedido.get("justificativa"), 255)
+        if len(justificativa) < 15:
+            raise Erro(422, "justificativa_curta", "a justificativa precisa ter de 15 a 255 caracteres")
+        if not (1 <= inicio <= fim) or fim - inicio + 1 > nfe.MAX_FAIXA_INUT:
+            raise Erro(422, "faixa_invalida", f"faixa de 1 a {nfe.MAX_FAIXA_INUT} números, com início até o fim")
+        ocupada = self.c.bd.execute(
+            "select numero, status from nfe_notas where empresa_id = ? and producao = ? and serie = ? and numero between ? and ? "
+            "and status in ('emitida', 'denegada', 'cancelada', 'desconhecida', 'pendente') order by numero limit 1",
+            (empresa_id, int(producao), serie, inicio, fim)).fetchone()
+        if ocupada:
+            raise Erro(409, "numero_em_uso", f"o número {ocupada[0]} da série {serie} é de uma nota {ocupada[1]}; "
+                                             "inutilização é só para número que nunca virou nota")
+        linha = self.c.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? and producao = ? and serie = ? "
+                                  "and inicio = ? and fim = ?", (empresa_id, int(producao), serie, inicio, fim)).fetchone()
+        atual = self._inut_por_id(linha[0]) if linha else None
+        if atual and atual["status"] == "registrada":
+            return self.inut_publica(atual)
+        pfx, senha = self.c.abrir_certificado(usuario_id, empresa_id, mestra)
+        sefaz = self.fabrica_sefaz(uf=cad["uf"], producao=producao, pfx=pfx, senha=senha)
+        if atual and atual["status"] == "desconhecida":
+            # Sem resposta da última vez: reenvia o MESMO pedido (256/563 = já estava feito).
+            return self.inut_publica(self._mandar_inut(sefaz, emp, atual))
+        chave_priv, cert, _ = pkcs12.load_key_and_certificates(pfx, senha.encode())
+        try:
+            xml = nfe.montar_inutilizacao(nfe.Inutilizacao(uf=cad["uf"], cnpj=emp["cnpj"], producao=producao, serie=serie,
+                                                           inicio=inicio, fim=fim, justificativa=justificativa,
+                                                           quando=self.agora()))
+        except nfe.NfeInvalida as e:
+            raise Erro(422, "inutilizacao_invalida", str(e)) from None
+        assinado = nfe.assinar(xml, chave_priv, cert)
+        if atual:
+            atual = self._salvar_inut(atual["id"], justificativa=justificativa, xml_assinado=assinado, status="desconhecida",
+                                      erros=[])
+        else:
+            inut_id = f"inu_{secrets.token_urlsafe(12)}"
+            with self.c.trava:
+                self.c.bd.execute("insert into nfe_inutilizacoes (id, empresa_id, producao, serie, inicio, fim, status, "
+                                  "justificativa, xml_assinado, criada, atualizada) values (?, ?, ?, ?, ?, ?, 'desconhecida', "
+                                  "?, ?, ?, ?)", (inut_id, empresa_id, int(producao), serie, inicio, fim, justificativa,
+                                                  assinado, _agora(), _agora()))
+            atual = self._inut_por_id(inut_id)
+        return self.inut_publica(self._mandar_inut(sefaz, emp, atual))
+
+    def _mandar_inut(self, sefaz, emp: dict, i: dict) -> dict:
+        r = sefaz.inutilizar(i["xml_assinado"])
+        if not r.alcancou:
+            return i
+        if r.inutilizada or r.cstat in nfe.INUT_JA_FEITA:
+            i = self._salvar_inut(i["id"], status="registrada", erros=[], protocolo=r.protocolo, registrado_em=r.quando,
+                                  **({"xml": nfe.proc_inut(i["xml_assinado"], r.ret_xml)} if r.inutilizada else {}))
+            with self.c.trava:  # a numeração nunca volta para dentro da faixa
+                self.c.bd.execute("insert or ignore into nfe_numeracao values (?, ?, ?, 0)", (emp["id"], i["producao"], i["serie"]))
+                self.c.bd.execute("update nfe_numeracao set ultimo = max(ultimo, ?) where empresa_id = ? and producao = ? "
+                                  "and serie = ?", (i["fim"], emp["id"], i["producao"], i["serie"]))
+            self._avisar_inut(emp["id"], i)
+            return i
+        dica = {"241": "Um número da faixa já foi usado numa NF-e autorizada na SEFAZ (talvez por outro sistema).",
+                "206": "Um número da faixa já está inutilizado.",
+                "217": "Confira o CNPJ e a série."}.get(r.cstat, "")
+        return self._salvar_inut(i["id"], status="recusada", erros=[
+            {"codigo": r.cstat or "sefaz", "mensagem": r.motivo or "inutilização recusada", **({"dica": dica} if dica else {})}])
+
+    def _avisar_inut(self, empresa_id: str, i: dict) -> None:
+        try:
+            dono = self.c.dono_da_empresa(empresa_id)
+            if dono:
+                self.c.notificar(dono, "nfe.inutilizada", {"empresa_id": empresa_id, "inutilizacao": self.inut_publica(i)})
+        except Exception as e:  # noqa: BLE001
+            print(f"aviso de nfe.inutilizada falhou: {type(e).__name__}: {e}", flush=True)
 

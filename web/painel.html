@@ -144,6 +144,23 @@
         <div class="largo3 acoes"><button type="submit" id="b-nfe">Emitir NF-e de teste</button><span class="dica" id="r-nfe"></span></div>
       </form>
       <div id="nfe-notas"></div>
+      <details id="nfe-inut-caixa"><summary>Inutilizar numeração</summary>
+        <p class="dica">Para números que nunca viraram nota (recusas no meio da série, saltos). O contador costuma pedir
+          isso no fim do mês. Não vale para número de nota emitida, denegada ou cancelada.</p>
+        <div id="nfe-pulados"></div>
+        <form id="f-inut" class="grade3">
+          <label>Série <input name="serie" inputmode="numeric" required></label>
+          <label>Do número <input name="inicio" inputmode="numeric" required></label>
+          <label>Até o número <input name="fim" inputmode="numeric" required></label>
+          <label class="largo3">Justificativa (15 caracteres ou mais) <input name="justificativa" maxlength="255" required></label>
+          <fieldset class="largo3 ambiente-escolha"><legend>Numeração de</legend>
+            <label class="opcao"><input type="radio" name="ambiente" value="teste" checked><span><strong>Teste</strong> · homologação</span></label>
+            <label class="opcao"><input type="radio" name="ambiente" value="producao"><span><strong>Valor fiscal</strong> · produção</span></label>
+          </fieldset>
+          <div class="largo3 acoes"><button type="submit" class="secundario">Inutilizar</button><span class="dica" id="r-inut" role="status"></span></div>
+        </form>
+        <div id="nfe-inuts"></div>
+      </details>
     </section>
 
     <section class="cartao">

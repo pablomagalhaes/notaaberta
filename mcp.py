@@ -175,6 +175,21 @@ CONTA_FERRAMENTAS = [
                      "properties": {"empresa_id": {"type": "string"}, "nota_id": {"type": "string"},
                                     "correcao": {"type": "string"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True}},
+    {"name": "inutilizar_nfe",
+     "description": "Inutiliza na SEFAZ uma faixa de números de NF-e que nunca viraram nota (recusas no meio da série, "
+                    "saltos). Recusa número de nota emitida, denegada ou cancelada. `listar_inutilizacoes_nfe` mostra os "
+                    "números pulados. Exige `confirmar: true`.",
+     "inputSchema": {"type": "object", "required": ["empresa_id", "inicio", "fim", "justificativa", "confirmar"],
+                     "properties": {"empresa_id": {"type": "string"}, "serie": {"type": "integer"},
+                                    "inicio": {"type": "integer"}, "fim": {"type": "integer"},
+                                    "justificativa": {"type": "string"},
+                                    "ambiente": {"type": "string", "enum": ["teste", "producao"]},
+                                    "confirmar": {"type": "boolean"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "listar_inutilizacoes_nfe",
+     "description": "Inutilizações de NF-e da empresa e os números pulados de cada série (o que falta inutilizar).",
+     "inputSchema": {"type": "object", "required": ["empresa_id"], "properties": {"empresa_id": {"type": "string"}}},
+     "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "listar_nfe",
      "description": "Últimas NF-e de produto da empresa, com status, série, número, chave e protocolo.",
      "inputSchema": {"type": "object", "required": ["empresa_id"], "properties": {"empresa_id": {"type": "string"}}},
@@ -247,6 +262,13 @@ def executar_conta(nome: str, args: dict, conta) -> object:
     elif nome == "carta_correcao_nfe":
         status, dados = conta("POST", f"/conta/empresas/{eid}/nfe/{args.get('nota_id', '')}/carta-correcao",
                               {"correcao": args.get("correcao", "")})
+    elif nome == "inutilizar_nfe":
+        if args.get("confirmar") is not True:
+            raise ErroFerramenta("inutilização não enviada: confirme com confirmar=true (não dá para desfazer)")
+        status, dados = conta("POST", f"/conta/empresas/{eid}/nfe/inutilizar",
+                              {k: args[k] for k in ("serie", "inicio", "fim", "justificativa", "ambiente") if k in args})
+    elif nome == "listar_inutilizacoes_nfe":
+        status, dados = conta("GET", f"/conta/empresas/{eid}/nfe/inutilizacoes", None)
     elif nome == "listar_nfe":
         status, dados = conta("GET", f"/conta/empresas/{eid}/nfe", None)
     elif nome == "listar_notas":

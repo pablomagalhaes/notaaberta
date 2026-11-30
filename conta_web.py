@@ -392,6 +392,15 @@ class Conta:
             plano = self.planos.do_email(u["email"])
             nota = e.emitir(u["id"], eid, self._json(corpo), limite_mes=plano["notas_mes"], mestra=self._mestra())
             return Resultado(201 if nota["status"] == "emitida" else 202, nota)
+        if resto == ["inutilizar"] and m == "POST":
+            r = e.inutilizar(u["id"], eid, self._json(corpo), mestra=self._mestra())
+            return Resultado(200 if r["status"] == "registrada" else 202, r)
+        if resto == ["inutilizacoes"] and m == "GET":
+            return Resultado(200, {"inutilizacoes": e.inutilizacoes(u["id"], eid), "numeros_pulados": e.lacunas(u["id"], eid)})
+        if len(resto) == 3 and resto[0] == "inutilizacoes" and resto[2] == "xml" and m == "GET":
+            i, xml = e.inut_xml(u["id"], eid, resto[1])
+            return Resultado(200, bruto=xml.encode(), tipo="application/xml",
+                             arquivo=f"inut-serie{i['serie']}-{i['inicio']}-{i['fim']}.xml")
         if len(resto) == 2 and resto[1] in ("cancelar", "carta-correcao") and m == "POST":
             d = self._json(corpo)
             if resto[1] == "cancelar":

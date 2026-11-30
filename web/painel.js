@@ -497,8 +497,40 @@ async function carregarNfe(eid) {
     : "Cadastro da NF-e: falta preencher (inscrição estadual e endereço)";
   $("#nfe-cadastro-caixa").open = regimeOk && !cad.pronto;
   $("#b-nfe").disabled = !(regimeOk && cad.pronto);
+  if (!$("#f-inut").serie.value) $("#f-inut").serie.value = cad.serie_teste || 1;
   notasNfe(eid);
+  inutilizacoes(eid);
 }
+
+// Inutilização: mostra os números pulados (o servidor calcula) e um clique preenche o formulário.
+async function inutilizacoes(eid) {
+  let r;
+  try { r = await api("GET", `/conta/empresas/${eid}/nfe/inutilizacoes`); } catch (e) { return; }
+  const faixa = (x) => (x.inicio === x.fim ? `nº ${x.inicio}` : `nº ${x.inicio} a ${x.fim}`);
+  $("#nfe-pulados").innerHTML = r.numeros_pulados.length
+    ? `<p><strong>Números pulados:</strong> ${r.numeros_pulados.map((x) => `<button type="button" class="secundario mini" data-pul='${esc(JSON.stringify(x))}'>${x.producao ? "" : "teste · "}série ${esc(x.serie)} · ${esc(faixa(x))}</button>`).join(" ")}</p>`
+    : '<p class="dica">Nenhum número pulado nas séries desta empresa.</p>';
+  document.querySelectorAll("#nfe-pulados [data-pul]").forEach((b) => { b.onclick = () => {
+    const x = JSON.parse(b.dataset.pul), f = $("#f-inut");
+    f.serie.value = x.serie; f.inicio.value = x.inicio; f.fim.value = x.fim;
+    f.querySelector(`input[name=ambiente][value=${x.producao ? "producao" : "teste"}]`).checked = true; f.justificativa.focus();
+  }; });
+  const base = `/conta/empresas/${esc(eid)}/nfe/inutilizacoes`;
+  $("#nfe-inuts").innerHTML = r.inutilizacoes.length ? `<ul class="lista">${r.inutilizacoes.map((i) => `<li>${i.producao ? "" : '<span class="etiqueta">teste</span> '}série ${esc(i.serie)} · ${esc(faixa(i))} · ${esc({ registrada: "inutilizada na SEFAZ", desconhecida: "sem resposta da SEFAZ", recusada: "recusada" }[i.status] || i.status)}${i.tem_xml ? ` · <a href="${base}/${esc(i.id)}/xml">XML</a>` : ""}${i.erros.length ? `<br><span class="dica">${esc(i.erros[0].codigo)} ${esc(i.erros[0].mensagem)}${i.erros[0].dica ? ` · ${esc(i.erros[0].dica)}` : ""}</span>` : ""}</li>`).join("")}</ul>` : "";
+}
+$("#f-inut").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, eid = selNfe.value, saida = $("#r-inut");
+  const pedido = { serie: Number(f.serie.value), inicio: Number(f.inicio.value), fim: Number(f.fim.value), justificativa: f.justificativa.value.trim(), ambiente: f.ambiente.value };
+  if (!confirm(`Inutilizar ${pedido.inicio === pedido.fim ? `o número ${pedido.inicio}` : `os números ${pedido.inicio} a ${pedido.fim}`} da série ${pedido.serie}${pedido.ambiente === "producao" ? " (VALOR FISCAL)" : " (teste)"}? Não dá para desfazer.`)) return;
+  saida.textContent = "Enviando à SEFAZ…";
+  try {
+    const r = await api("POST", `/conta/empresas/${eid}/nfe/inutilizar`, pedido);
+    saida.textContent = r.status === "registrada" ? "Inutilização homologada na SEFAZ." : r.status === "desconhecida" ? "A SEFAZ não respondeu. Envie de novo em alguns minutos." : `Recusada: ${(r.erros[0] || {}).mensagem || ""}`;
+    if (r.status === "registrada") { f.inicio.value = ""; f.fim.value = ""; f.justificativa.value = ""; }
+  } catch (e) { saida.textContent = e.message; }
+  inutilizacoes(eid);
+};
 
 async function notasNfe(eid) {
   const { notas: lista } = await api("GET", `/conta/empresas/${eid}/nfe`);

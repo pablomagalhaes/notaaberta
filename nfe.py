@@ -46,7 +46,8 @@ CSOSN = ("102", "103", "300", "400", "500")
 PAGAMENTOS = {"dinheiro": "01", "cheque": "02", "credito": "03", "debito": "04", "vale_alimentacao": "10",
               "boleto": "15", "deposito": "16", "pix": "17", "transferencia": "18", "sem_pagamento": "90", "outros": "99"}
 SERVICOS = {"status": ("NFeStatusServico4", "nfeStatusServicoNF"), "autorizacao": ("NFeAutorizacao4", "nfeAutorizacaoLote"),
-            "consulta": ("NFeConsultaProtocolo4", "nfeConsultaNF"), "evento": ("NFeRecepcaoEvento4", "nfeRecepcaoEvento")}
+            "consulta": ("NFeConsultaProtocolo4", "nfeConsultaNF"), "evento": ("NFeRecepcaoEvento4", "nfeRecepcaoEvento"),
+            "inutilizacao": ("NFeInutilizacao4", "nfeInutilizacaoNF")}
 TEXTO_SIMPLES = "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL. NAO GERA DIREITO A CREDITO FISCAL DE IPI."
 TEXTO_MEI = "DOCUMENTO EMITIDO POR MICROEMPREENDEDOR INDIVIDUAL (MEI). NAO GERA DIREITO A CREDITO FISCAL DE IPI."
 BRASILIA = dt.timezone(dt.timedelta(hours=-3))
@@ -493,6 +494,72 @@ def proc_evento(evento_assinado: str, ret_xml: str) -> str:
             f'{evento_assinado}{ret_xml}</procEventoNFe>')
 
 
+# ------------------------------------------------------------------------------------------------- inutilização
+
+INUTILIZADA = "102"  # inutilização de número homologada
+INUT_JA_FEITA = {"256", "563"}  # faixa já inutilizada / pedido igual já existe: o que se queria já está feito
+MAX_FAIXA_INUT = 10_000
+
+
+@dataclass
+class Inutilizacao:
+    uf: str
+    cnpj: str
+    producao: bool
+    serie: int
+    inicio: int
+    fim: int
+    justificativa: str
+    quando: dt.datetime
+
+
+def montar_inutilizacao(i: Inutilizacao) -> str:
+    """<inutNFe> canônico sem assinatura. Id = ID + cUF + ano + CNPJ + modelo 55 + série (3) + início (9) + fim (9)."""
+    if i.uf not in CUF:
+        raise NfeInvalida("UF inválida")
+    if not 0 <= i.serie <= 999:
+        raise NfeInvalida("série de 0 a 999")
+    if not 1 <= i.inicio <= i.fim <= 999_999_999:
+        raise NfeInvalida("faixa inválida: o número inicial vai de 1 até o final")
+    if i.fim - i.inicio + 1 > MAX_FAIXA_INUT:
+        raise NfeInvalida(f"faixa grande demais: até {MAX_FAIXA_INUT} números por pedido")
+    xjust = _texto(i.justificativa, 255)
+    if len(xjust) < 15:
+        raise NfeInvalida("a justificativa da inutilização precisa ter de 15 a 255 caracteres")
+    cuf, ano, cnpj = CUF[i.uf], i.quando.astimezone(BRASILIA).strftime("%y"), _dig(i.cnpj)
+    ident = f"ID{cuf}{ano}{cnpj}55{i.serie:03d}{i.inicio:09d}{i.fim:09d}"
+    inf = [_el("tpAmb", "1" if i.producao else "2"), _el("xServ", "INUTILIZAR"), _el("cUF", cuf), _el("ano", ano),
+           _el("CNPJ", cnpj), _el("mod", "55"), _el("serie", str(i.serie)), _el("nNFIni", str(i.inicio)),
+           _el("nNFFin", str(i.fim)), _el("xJust", xjust)]
+    return f'<inutNFe xmlns="{NS}" versao="4.00"><infInut Id="{ident}">{"".join(inf)}</infInut></inutNFe>'
+
+
+@dataclass
+class RetornoInut:
+    alcancou: bool
+    cstat: str = ""
+    motivo: str = ""
+    protocolo: str = ""
+    quando: str = ""
+    ret_xml: str = ""
+
+    @property
+    def inutilizada(self) -> bool:
+        return self.cstat == INUTILIZADA
+
+
+def interpretar_inut(ret: ET.Element) -> RetornoInut:
+    inf = ret.find(f"{{{NS}}}infInut")
+    ET.register_namespace("", NS)
+    return RetornoInut(True, cstat=_t(inf, "cStat"), motivo=_t(inf, "xMotivo"), protocolo=_t(inf, "nProt"),
+                       quando=_t(inf, "dhRecbto"), ret_xml=ET.tostring(ret, encoding="unicode", short_empty_elements=False))
+
+
+def proc_inut(inut_assinada: str, ret_xml: str) -> str:
+    return (f'<?xml version="1.0" encoding="UTF-8"?><ProcInutNFe xmlns="{NS}" versao="4.00">'
+            f'{inut_assinada}{ret_xml}</ProcInutNFe>')
+
+
 def nfe_proc(nfe_assinada: str, prot_xml: str) -> str:
     """NF-e + protocolo: o XML que o emitente guarda por 5 anos e manda ao cliente."""
     return f'<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="{NS}" versao="4.00">{nfe_assinada}{prot_xml}</nfeProc>'
@@ -556,6 +623,12 @@ class Sefaz:
         ret = self._chamar("autorizacao", f'<enviNFe xmlns="{NS}" versao="4.00"><idLote>{lote}</idLote>'
                                           f"<indSinc>1</indSinc>{nfe_assinada}</enviNFe>")
         return Retorno(False) if ret is None else interpretar(ret)
+
+    def inutilizar(self, inut_assinada: str) -> RetornoInut:
+        if f"<tpAmb>{self._amb()}</tpAmb>" not in inut_assinada:
+            raise NfeInvalida("ambiente da inutilização diferente do ambiente da SEFAZ chamada")
+        ret = self._chamar("inutilizacao", inut_assinada)
+        return RetornoInut(False) if ret is None else interpretar_inut(ret)
 
     def evento(self, evento_assinado: str, lote: str) -> RetornoEvento:
         if f"<tpAmb>{self._amb()}</tpAmb>" not in evento_assinado:

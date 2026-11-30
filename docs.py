@@ -40,6 +40,11 @@ ROTAS = [
         "Carta de correção (evento 110110): `correcao` de 15 a 1000 caracteres. Cada carta substitui a anterior (até 20); "
         "não corrige valores, impostos, quantidade, remetente, destinatário nem datas.")),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos", "Cancelamento e cartas de correção da NF-e."),
+    ("POST", "/conta/empresas/{empresa_id}/nfe/inutilizar", (
+        "Inutiliza números da NF-e que nunca viraram nota: `serie`, `inicio`, `fim`, `justificativa` (15 a 255) e "
+        "`ambiente` (teste ou producao). Recusa número de nota emitida, denegada ou cancelada.")),
+    ("GET", "/conta/empresas/{empresa_id}/nfe/inutilizacoes", "Inutilizações feitas e os números pulados de cada série."),
+    ("GET", "/conta/empresas/{empresa_id}/nfe/inutilizacoes/{id}/xml", "XML da inutilização homologada (ProcInutNFe)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos/{evento_id}/xml", "XML do evento registrado (procEventoNFe)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos/{evento_id}/pdf", "PDF da carta de correção (DACCE)."),
     ("POST", "/conta/chaves", ("Cria uma chave de API: nome e empresa_id (opcional). Com empresa_id a chave só vale "
@@ -53,7 +58,7 @@ ROTAS = [
     ("DELETE", "/conta/webhook", "Apaga o webhook e cancela as entregas pendentes."),
 ]
 
-EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada, nfe.carta_correcao "
+EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada, nfe.carta_correcao, nfe.inutilizada "
                "e teste")
 VERIFICAR_PY = """import hashlib, hmac
 # ts = cabeçalho X-Nota-Timestamp; corpo = bytes crus do POST; assinatura = cabeçalho X-Nota-Assinatura
