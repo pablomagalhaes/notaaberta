@@ -505,8 +505,42 @@ async function notasNfe(eid) {
   const base = `/conta/empresas/${esc(eid)}/nfe`;
   $("#nfe-notas").innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Destinatário</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((n) => `<tr><td>${esc(n.criada.slice(0, 16).replace("T", " "))}</td><td>${esc(n.destinatario)}</td><td class="num">${brl(n.valor)}</td>
-      <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS_NFE[n.status] || n.status)} · série ${esc(n.serie)} nº ${esc(n.numero)}${n.status === "emitida" ? ` · <a href="${base}/${esc(n.id)}/pdf" target="_blank" rel="noopener">DANFE</a> · <a href="${base}/${esc(n.id)}/xml">XML</a>` : ""}${errosHtml(n)}</td></tr>`).join("")}
+      <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS_NFE[n.status] || n.status)} · série ${esc(n.serie)} nº ${esc(n.numero)}${["emitida", "cancelada"].includes(n.status) && n.chave ? ` · <a href="${base}/${esc(n.id)}/pdf" target="_blank" rel="noopener">DANFE</a> · <a href="${base}/${esc(n.id)}/xml">XML</a>` : ""}
+        ${(n.eventos || []).filter((e) => e.tem_xml).map((e) => ` · <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">${e.tipo === "cancelamento" ? "XML do cancelamento" : `XML da carta ${esc(e.sequencia)}`}</a>`).join("")}
+        ${n.status === "emitida" ? `<span class="acoes-nota"><button type="button" class="secundario mini" data-cce="${esc(n.id)}" data-num="${esc(n.numero)}">Carta de correção</button>
+          <button type="button" class="secundario mini" data-canc-nfe="${esc(n.id)}" data-num="${esc(n.numero)}">Cancelar</button></span>` : ""}${errosHtml(n)}</td></tr>`).join("")}
     </tbody></table>` : '<p class="dica">Nenhuma NF-e ainda.</p>';
+  document.querySelectorAll("#nfe-notas [data-canc-nfe]").forEach((b) => { b.onclick = () => cancelarNfe(eid, b.dataset.cancNfe, b.dataset.num); });
+  document.querySelectorAll("#nfe-notas [data-cce]").forEach((b) => { b.onclick = () => cartaCorrecao(eid, b.dataset.cce, b.dataset.num); });
+}
+
+// Cancelamento (evento 110111) e carta de correção (110110). O servidor guarda o evento assinado antes de enviar:
+// sem resposta da SEFAZ, clicar de novo consulta a nota antes de mandar outro.
+function falhaEvento(r) {
+  const e = (r.evento && r.evento.erros && r.evento.erros[0]) || {};
+  if (r.evento && r.evento.status === "desconhecido") return "A SEFAZ não respondeu. Clique de novo em alguns minutos: o sistema confere antes de reenviar.";
+  return `A SEFAZ recusou${e.codigo ? ` (${e.codigo})` : ""}: ${e.mensagem || "sem explicação"}${e.dica ? `\n\n${e.dica}` : ""}`;
+}
+async function cancelarNfe(eid, nid, numero) {
+  const motivo = prompt(`Cancelar a NF-e nº ${numero}.\n\nPrazo: 24 horas depois da autorização, na regra geral.\nDescreva o motivo (15 caracteres ou mais):`, "");
+  if (motivo === null) return;
+  if (motivo.trim().length < 15) { alert("O motivo precisa ter 15 caracteres ou mais."); return; }
+  if (!confirm(`Cancelar a NF-e nº ${numero}? O cancelamento vai para a SEFAZ e não tem volta.`)) return;
+  try {
+    const r = await api("POST", `/conta/empresas/${eid}/nfe/${nid}/cancelar`, { motivo: motivo.trim() });
+    alert(r.nota.status === "cancelada" ? "NF-e cancelada na SEFAZ." : falhaEvento(r));
+  } catch (err) { alert(`Não cancelou: ${err.message}`); }
+  notasNfe(eid);
+}
+async function cartaCorrecao(eid, nid, numero) {
+  const texto = prompt(`Carta de correção da NF-e nº ${numero}.\n\nCada carta substitui a anterior: escreva TODAS as correções. Não corrige valores, impostos, quantidade, remetente, destinatário nem datas.\n\nTexto da correção (15 caracteres ou mais):`, "");
+  if (texto === null) return;
+  if (texto.trim().length < 15) { alert("A correção precisa ter 15 caracteres ou mais."); return; }
+  try {
+    const r = await api("POST", `/conta/empresas/${eid}/nfe/${nid}/carta-correcao`, { correcao: texto.trim() });
+    alert(r.evento && r.evento.status === "registrado" ? `Carta de correção nº ${r.evento.sequencia} registrada na SEFAZ.` : falhaEvento(r));
+  } catch (err) { alert(`Não enviou: ${err.message}`); }
+  notasNfe(eid);
 }
 
 function linhaItem(item = {}) {

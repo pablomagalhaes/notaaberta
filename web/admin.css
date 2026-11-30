@@ -53,3 +53,4 @@ button.perigo { background: var(--erro); color: #fff; border-color: var(--erro);
 #f-webhook input { flex: 1; min-width: 240px; }
 .chave-escopo { font-size: .8rem; color: var(--suave); }
 #uso h3, #webhook h3 { margin-top: 22px; }
+.acoes-nota { display: inline-flex; gap: 6px; margin-left: 8px; }

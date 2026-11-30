@@ -193,7 +193,8 @@ seria uma segunda cópia da regra fiscal, e ela divergiria da oficial na primeir
 - [x] Primeira nota aceita pela Sefin: produção restrita em 18/11 e **produção (valor fiscal) em 19/11**, com cancelamento
 - [ ] Simples Nacional (motor 0.0.6 da Receita: já compila e sobe com a mesma base)
 - [x] **NF-e de produto (modelo 55) para qualquer empresa do Simples e MEI**, nas 27 UFs, com DANFE (20/11; homologação provada na SVRS)
-- [ ] NF-e: cancelamento, carta de correção, inutilização e regime normal
+- [x] NF-e: cancelamento (110111) e carta de correção (110110) pela API, MCP e painel, com XML do evento e webhook `nfe.carta_correcao` (30/11)
+- [ ] NF-e: inutilização de numeração, regime normal e DACCE (PDF da carta de correção)
 - [x] **IBS/CBS da Reforma na NFS-e**: classificação pelo NBS no motor oficial, CBS e IBS calculados pela Sefin na nota (20/11)
 - [x] Retenções na fonte para Lucro Real/Presumido e órgão público: ISS retido, IRRF, CSLL, INSS, PIS e Cofins (20/11)
 - [x] Cancelar nota pela tela, pela API e pelo MCP (`cancelar_nfse`; evento 101101 aceito pela Sefin em 18/11)

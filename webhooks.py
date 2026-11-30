@@ -33,7 +33,7 @@ import cofre
 from contas import Contas, Erro
 
 EVENTOS = ("nfse.emitida", "nfse.recusada", "nfse.cancelada",
-           "nfe.emitida", "nfe.recusada", "nfe.denegada", "nfe.cancelada", "teste")
+           "nfe.emitida", "nfe.recusada", "nfe.denegada", "nfe.cancelada", "nfe.carta_correcao", "teste")
 ESPERAS = (0, 30, 300)  # segundos antes de cada tentativa: na hora, +30 s, +5 min
 TIMEOUT = 10.0
 MAX_RESPOSTA = 2048

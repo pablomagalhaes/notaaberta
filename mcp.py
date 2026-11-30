@@ -158,6 +158,23 @@ CONTA_FERRAMENTAS = [
                                     "pagamentos": {"type": "array", "items": {"type": "object"}},
                                     "natureza": {"type": "string"}, "informacoes": {"type": "string"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "cancelar_nfe",
+     "description": "Cancela uma NF-e de produto autorizada (evento 110111 na SEFAZ). Prazo: 24 horas na regra geral. "
+                    "`motivo` de 15 a 255 caracteres. Exige `confirmar: true`: cancelamento com valor fiscal não volta "
+                    "atrás. Status do evento: registrado, recusado (com erros e dica) ou desconhecido (sem resposta; "
+                    "chame de novo, que ele consulta a nota antes).",
+     "inputSchema": {"type": "object", "required": ["empresa_id", "nota_id", "motivo", "confirmar"],
+                     "properties": {"empresa_id": {"type": "string"}, "nota_id": {"type": "string"},
+                                    "motivo": {"type": "string"}, "confirmar": {"type": "boolean"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "carta_correcao_nfe",
+     "description": "Carta de correção de uma NF-e de produto autorizada (evento 110110). `correcao` de 15 a 1000 "
+                    "caracteres. Cada carta substitui a anterior (máximo 20 por nota): escreva TODAS as correções. Não "
+                    "corrige valores, impostos, quantidade, remetente, destinatário nem datas.",
+     "inputSchema": {"type": "object", "required": ["empresa_id", "nota_id", "correcao"],
+                     "properties": {"empresa_id": {"type": "string"}, "nota_id": {"type": "string"},
+                                    "correcao": {"type": "string"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True}},
     {"name": "listar_nfe",
      "description": "Últimas NF-e de produto da empresa, com status, série, número, chave e protocolo.",
      "inputSchema": {"type": "object", "required": ["empresa_id"], "properties": {"empresa_id": {"type": "string"}}},
@@ -222,6 +239,14 @@ def executar_conta(nome: str, args: dict, conta) -> object:
                          else conta("GET", f"/conta/empresas/{eid}/nfe/cadastro", None))
     elif nome == "emitir_nfe":
         status, dados = conta("POST", f"/conta/empresas/{eid}/nfe", {k: v for k, v in args.items() if k != "empresa_id"})
+    elif nome == "cancelar_nfe":
+        if args.get("confirmar") is not True:
+            raise ErroFerramenta("cancelamento não enviado: confirme com confirmar=true (não dá para desfazer)")
+        status, dados = conta("POST", f"/conta/empresas/{eid}/nfe/{args.get('nota_id', '')}/cancelar",
+                              {"motivo": args.get("motivo", "")})
+    elif nome == "carta_correcao_nfe":
+        status, dados = conta("POST", f"/conta/empresas/{eid}/nfe/{args.get('nota_id', '')}/carta-correcao",
+                              {"correcao": args.get("correcao", "")})
     elif nome == "listar_nfe":
         status, dados = conta("GET", f"/conta/empresas/{eid}/nfe", None)
     elif nome == "listar_notas":

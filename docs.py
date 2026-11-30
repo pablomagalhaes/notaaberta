@@ -34,6 +34,13 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/nfe", "Lista as NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/xml", "XML autorizado da NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/pdf", "DANFE em PDF."),
+    ("POST", "/conta/empresas/{empresa_id}/nfe/{nota_id}/cancelar", ("Cancela a NF-e (evento 110111): `motivo` de 15 a 255 "
+                                                                       "caracteres. Prazo da SEFAZ: 24 horas na regra geral.")),
+    ("POST", "/conta/empresas/{empresa_id}/nfe/{nota_id}/carta-correcao", (
+        "Carta de correção (evento 110110): `correcao` de 15 a 1000 caracteres. Cada carta substitui a anterior (até 20); "
+        "não corrige valores, impostos, quantidade, remetente, destinatário nem datas.")),
+    ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos", "Cancelamento e cartas de correção da NF-e."),
+    ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos/{evento_id}/xml", "XML do evento registrado (procEventoNFe)."),
     ("POST", "/conta/chaves", ("Cria uma chave de API: nome e empresa_id (opcional). Com empresa_id a chave só vale "
                                "para aquela empresa (chave por loja) e não cria empresas, chaves nem webhooks.")),
     ("DELETE", "/conta/chaves/{prefixo}", "Revoga a chave pelo prefixo (os 12 primeiros caracteres)."),
@@ -45,7 +52,7 @@ ROTAS = [
     ("DELETE", "/conta/webhook", "Apaga o webhook e cancela as entregas pendentes."),
 ]
 
-EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada "
+EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada, nfe.carta_correcao "
                "e teste")
 VERIFICAR_PY = """import hashlib, hmac
 # ts = cabeçalho X-Nota-Timestamp; corpo = bytes crus do POST; assinatura = cabeçalho X-Nota-Assinatura

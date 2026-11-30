@@ -382,6 +382,20 @@ class Conta:
             plano = self.planos.do_email(u["email"])
             nota = e.emitir(u["id"], eid, self._json(corpo), limite_mes=plano["notas_mes"], mestra=self._mestra())
             return Resultado(201 if nota["status"] == "emitida" else 202, nota)
+        if len(resto) == 2 and resto[1] in ("cancelar", "carta-correcao") and m == "POST":
+            d = self._json(corpo)
+            if resto[1] == "cancelar":
+                r = e.cancelar(u["id"], eid, resto[0], motivo=str(d.get("motivo", "")), mestra=self._mestra())
+            else:
+                r = e.corrigir(u["id"], eid, resto[0], correcao=str(d.get("correcao", "")), mestra=self._mestra())
+            feito = (r["evento"] or {}).get("status") == "registrado" or (resto[1] == "cancelar" and r["nota"]["status"] == "cancelada")
+            return Resultado(200 if feito else 202, r)
+        if len(resto) == 2 and resto[1] == "eventos" and m == "GET":
+            return Resultado(200, {"eventos": e.eventos(u["id"], eid, resto[0])})
+        if len(resto) == 4 and resto[1] == "eventos" and resto[3] == "xml" and m == "GET":
+            nota, ev, xml = e.evento_xml(u["id"], eid, resto[0], resto[2])
+            nome = f"{nota['chave']}-{'canc' if ev['tipo'] == '110111' else 'cce' + str(ev['sequencia'])}.xml"
+            return Resultado(200, bruto=xml.encode(), tipo="application/xml", arquivo=nome)
         if len(resto) == 2 and resto[1] in ("xml", "pdf") and m == "GET":
             chave, xml = e.xml(u["id"], eid, resto[0])
             if resto[1] == "xml":

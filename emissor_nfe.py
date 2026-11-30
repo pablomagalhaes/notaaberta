@@ -8,6 +8,12 @@ Salvaguardas (as mesmas da NFS-e, no vocabulário da NF-e):
   - número já usado por outra nota do CNPJ (539, ex.: a série do Bling) pula para o seguinte, no máximo 5 vezes;
   - denegada (110, 301, 302) gasta o número e não reenvia; recusada devolve o número se ele foi o último reservado e
     devolve a cota do mês.
+
+Eventos (cancelamento 110111 e carta de correção 110110), com as mesmas salvaguardas:
+  - o evento assinado fica gravado ANTES do envio; sem resposta, a próxima chamada consulta a nota (cancelamento) ou
+    reenvia o MESMO evento (CC-e), e "duplicidade de evento" (573) vale como já registrado;
+  - cancelar nota já cancelada devolve a nota, sem ir à SEFAZ; o prazo (24 h na regra geral) é a SEFAZ que decide;
+  - a CC-e é cumulativa: cada nova carta (sequência 1 a 20) substitui a anterior e precisa trazer todas as correções.
 """
 from __future__ import annotations
 
@@ -34,6 +40,11 @@ create table if not exists nfe_notas (
   chave text not null default '', xml_assinado text not null default '', xml text not null default '',
   protocolo text not null default '', erros text not null default '[]', mes text not null, criada text not null,
   atualizada text not null, unique (empresa_id, ref));
+create table if not exists nfe_eventos (
+  id text primary key, nota_id text not null references nfe_notas(id) on delete cascade, tipo text not null,
+  sequencia integer not null, status text not null, texto text not null, xml_assinado text not null default '',
+  xml text not null default '', protocolo text not null default '', registrado_em text not null default '',
+  erros text not null default '[]', criado text not null, atualizado text not null, unique (nota_id, tipo, sequencia));
 """
 CADASTRO = ("ie", "fantasia", "logradouro", "numero", "complemento", "bairro", "cep", "municipio", "uf", "telefone",
             "serie_teste", "serie_producao")
@@ -42,6 +53,16 @@ DUPLICIDADE_OUTRA = "539"  # número já usado por outra NF-e do CNPJ (chave dif
 DUPLICIDADE_MESMA = "204"  # esta mesma nota já foi autorizada
 DENEGADAS = {"110", "301", "302", "303"}
 MAX_PULOS = 5
+DUPLICIDADE_EVENTO = "573"
+NOME_EVENTO = {nfe.CANCELAMENTO: "cancelamento", nfe.CARTA_CORRECAO: "carta_correcao"}
+DICAS_EVENTO = {
+    "501": "Passou o prazo de cancelamento (24 horas na regra geral). Fale com o contador: pode ser preciso emitir uma "
+           "nota de entrada (devolução) em vez de cancelar.",
+    "580": "Já existe evento de cancelamento para esta nota.",
+    "594": "Esta nota já tem 20 cartas de correção, o limite da SEFAZ.",
+    "577": "A data do evento ficou à frente do relógio da SEFAZ. Tente de novo em um minuto.",
+    "578": "A data do evento ficou antes da autorização da nota. Tente de novo em um minuto.",
+}
 ATRASO_RELOGIO = dt.timedelta(seconds=60)
 
 
@@ -158,21 +179,24 @@ class EmissorNfe:
             self._avisar(antes["empresa_id"], f"nfe.{novo}", nota)
         return nota
 
-    def _avisar(self, empresa_id: str, evento: str, nota: dict) -> None:
+    def _avisar(self, empresa_id: str, evento: str, nota: dict, extra: dict | None = None) -> None:
         """Webhook do dono da empresa. Falha no aviso nunca derruba a emissão."""
         try:
             dono = self.c.dono_da_empresa(empresa_id)
             if dono:
-                self.c.notificar(dono, evento, {"empresa_id": empresa_id, "nota": self.publica(nota)})
+                self.c.notificar(dono, evento, {"empresa_id": empresa_id, "nota": self.publica(nota), **(extra or {})})
         except Exception as e:  # noqa: BLE001
             print(f"aviso de {evento} falhou: {type(e).__name__}: {e}", flush=True)
 
-    @staticmethod
-    def publica(n: dict) -> dict:
+    def publica(self, n: dict) -> dict:
         p = n["pedido"]
+        eventos = [{"id": r[0], "tipo": NOME_EVENTO[r[1]], "sequencia": r[2], "tem_xml": bool(r[3])} for r in self.c.bd.execute(
+            "select id, tipo, sequencia, xml != '' from nfe_eventos where nota_id = ? and status = 'registrado' "
+            "order by tipo desc, sequencia", (n["id"],))]
+        cce = sum(1 for e in eventos if e["tipo"] == "carta_correcao")
         return {k: n[k] for k in ("id", "ref", "status", "serie", "numero", "chave", "protocolo", "erros", "criada")} | {
             "producao": bool(n["producao"]), "valor": p.get("total"), "destinatario": p["destinatario"].get("nome", ""),
-            "pedido": p}
+            "pedido": p, "cartas_correcao": cce, "eventos": eventos}
 
     def notas(self, usuario_id: str, empresa_id: str, limite: int = 50) -> list[dict]:
         self.c.empresa(usuario_id, empresa_id)
@@ -324,3 +348,161 @@ class EmissorNfe:
             r = sefaz.autorizar(nota["xml_assinado"], lote=str(secrets.randbelow(10**15)))
             return self._resultado(sefaz, emp, cad, nota, r, chave_priv, cert, 0)
         return nota
+
+    # ------------------------------------------------------------------ eventos: cancelamento e carta de correção
+
+    def _evento_por_id(self, evento_id: str) -> dict:
+        e = dict(self.c.bd.execute("select * from nfe_eventos where id = ?", (evento_id,)).fetchone())
+        e["erros"] = json.loads(e["erros"])
+        return e
+
+    @staticmethod
+    def evento_publico(e: dict) -> dict:
+        return {"id": e["id"], "tipo": NOME_EVENTO[e["tipo"]], "codigo": e["tipo"], "sequencia": e["sequencia"],
+                "status": e["status"], "texto": e["texto"], "protocolo": e["protocolo"],
+                "registrado_em": e["registrado_em"], "erros": e["erros"], "criado": e["criado"], "tem_xml": bool(e["xml"])}
+
+    def _salvar_evento(self, evento_id: str, **campos) -> dict:
+        campos["atualizado"] = _agora()
+        if "erros" in campos:
+            campos["erros"] = json.dumps(campos["erros"], ensure_ascii=False)
+        with self.c.trava:
+            self.c.bd.execute(f"update nfe_eventos set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
+                              (*campos.values(), evento_id))
+        return self._evento_por_id(evento_id)
+
+    def _nota_da_empresa(self, usuario_id: str, empresa_id: str, nota_id: str) -> dict:
+        self.c.empresa(usuario_id, empresa_id)
+        linha = self.c.bd.execute("select id from nfe_notas where id = ? and empresa_id = ?", (nota_id, empresa_id)).fetchone()
+        if not linha:
+            raise Erro(404, "nota_nao_encontrada", "NF-e não encontrada nesta empresa")
+        return self.nota_por_id(linha[0])
+
+    def eventos(self, usuario_id: str, empresa_id: str, nota_id: str) -> list[dict]:
+        n = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
+        linhas = self.c.bd.execute("select id from nfe_eventos where nota_id = ? order by tipo, sequencia", (n["id"],))
+        return [self.evento_publico(self._evento_por_id(x[0])) for x in linhas.fetchall()]
+
+    def evento_xml(self, usuario_id: str, empresa_id: str, nota_id: str, evento_id: str) -> tuple[dict, dict, str]:
+        n = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
+        linha = self.c.bd.execute("select id from nfe_eventos where id = ? and nota_id = ?", (evento_id, n["id"])).fetchone()
+        e = self._evento_por_id(linha[0]) if linha else None
+        if not e or not e["xml"]:
+            raise Erro(404, "xml_indisponivel", "o XML existe só para evento registrado pela SEFAZ")
+        return n, e, e["xml"]
+
+    def _sefaz_da_nota(self, usuario_id: str, empresa_id: str, nota: dict, mestra: bytes):
+        cad = self.cadastro(usuario_id, empresa_id)
+        pfx, senha = self.c.abrir_certificado(usuario_id, empresa_id, mestra)
+        sefaz = self.fabrica_sefaz(uf=cad["uf"], producao=bool(nota["producao"]), pfx=pfx, senha=senha)
+        chave_priv, cert, _ = pkcs12.load_key_and_certificates(pfx, senha.encode())
+        return sefaz, chave_priv, cert
+
+    def _registrar(self, nota: dict, ev: dict, r: nfe.RetornoEvento | None) -> dict:
+        """Evento aceito: guarda o procEventoNFe e avisa. O cancelamento muda a nota; a CC-e só soma à nota."""
+        xml = nfe.proc_evento(ev["xml_assinado"], r.ret_xml) if r and r.ret_xml else ""
+        ev = self._salvar_evento(ev["id"], status="registrado", erros=[], protocolo=(r.protocolo if r else ""),
+                                 registrado_em=(r.quando if r else ""), **({"xml": xml} if xml else {}))
+        if ev["tipo"] == nfe.CANCELAMENTO:
+            self._salvar(nota["id"], status="cancelada")  # o _salvar avisa nfe.cancelada
+        else:
+            self._avisar(nota["empresa_id"], "nfe.carta_correcao", self.nota_por_id(nota["id"]),
+                         {"evento": self.evento_publico(ev)})
+        return ev
+
+    def _enviar_evento(self, sefaz, nota: dict, ev: dict, chave_priv, cert, *, novo: bool) -> dict:
+        """Monta (se novo), assina, GRAVA e envia. Sem resposta, o evento fica desconhecido."""
+        if novo:
+            try:
+                xml = nfe.montar_evento(nfe.Evento(
+                    chave=nota["chave"], cnpj=self.c.bd.execute("select cnpj from empresas where id = ?",
+                                                                (nota["empresa_id"],)).fetchone()[0],
+                    tipo=ev["tipo"], producao=bool(nota["producao"]), quando=self.agora() - ATRASO_RELOGIO,
+                    sequencia=ev["sequencia"], protocolo=nota["protocolo"], texto=ev["texto"]))
+            except nfe.NfeInvalida as e:
+                return self._salvar_evento(ev["id"], status="recusado", erros=[{"codigo": "entrada", "mensagem": str(e)}])
+            ev = self._salvar_evento(ev["id"], xml_assinado=nfe.assinar(xml, chave_priv, cert), status="desconhecido",
+                                     erros=[])
+        r = sefaz.evento(ev["xml_assinado"], lote=str(secrets.randbelow(10**15)))
+        if not r.alcancou:
+            return ev
+        if r.registrado:
+            return self._registrar(nota, ev, r)
+        if r.cstat == DUPLICIDADE_EVENTO or ev["tipo"] == nfe.CANCELAMENTO:
+            # Já registrado antes (resposta perdida) ou cancelada por outro caminho: a consulta da nota decide.
+            q = sefaz.consultar(nota["chave"])
+            if q.alcancou and ev["tipo"] == nfe.CANCELAMENTO and q.cstat in nfe.CANCELADA:
+                return self._registrar(nota, ev, None)
+            if r.cstat == DUPLICIDADE_EVENTO and ev["tipo"] == nfe.CARTA_CORRECAO:
+                return self._registrar(nota, ev, None)
+        dica = DICAS_EVENTO.get(r.cstat, "")
+        return self._salvar_evento(ev["id"], status="recusado", erros=[
+            {"codigo": r.cstat or "sefaz", "mensagem": r.motivo or "evento recusado", **({"dica": dica} if dica else {})}])
+
+    def _resposta_evento(self, nota_id: str, ev: dict) -> dict:
+        return {"nota": self.publica(self.nota_por_id(nota_id)), "evento": self.evento_publico(ev)}
+
+    def cancelar(self, usuario_id: str, empresa_id: str, nota_id: str, *, motivo: str, mestra: bytes) -> dict:
+        nota = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
+        linha = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = 1",
+                                  (nota["id"], nfe.CANCELAMENTO)).fetchone()
+        ev = self._evento_por_id(linha[0]) if linha else None
+        if nota["status"] == "cancelada":
+            return self._resposta_evento(nota["id"], ev) if ev else {"nota": self.publica(nota), "evento": None}
+        if nota["status"] != "emitida" or not nota["protocolo"]:
+            raise Erro(409, "nota_nao_cancelavel", "só NF-e autorizada pode ser cancelada")
+        texto = nfe._texto(motivo, 255)
+        if len(texto) < 15:
+            raise Erro(422, "motivo_curto", "a justificativa do cancelamento precisa ter de 15 a 255 caracteres")
+        sefaz, chave_priv, cert = self._sefaz_da_nota(usuario_id, empresa_id, nota, mestra)
+        if ev and ev["status"] == "desconhecido":  # resposta perdida: pergunta à SEFAZ antes de mandar outro
+            q = sefaz.consultar(nota["chave"])
+            if q.alcancou and q.cstat in nfe.CANCELADA:
+                return self._resposta_evento(nota["id"], self._registrar(nota, ev, None))
+            if not q.alcancou:
+                return self._resposta_evento(nota["id"], ev)
+        if ev:
+            ev = self._salvar_evento(ev["id"], texto=texto)
+        else:
+            ev_id = f"evt_{secrets.token_urlsafe(12)}"
+            with self.c.trava:
+                self.c.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
+                                  "values (?, ?, ?, 1, 'pendente', ?, ?, ?)",
+                                  (ev_id, nota["id"], nfe.CANCELAMENTO, texto, _agora(), _agora()))
+            ev = self._evento_por_id(ev_id)
+        ev = self._enviar_evento(sefaz, nota, ev, chave_priv, cert, novo=True)
+        return self._resposta_evento(nota["id"], ev)
+
+    def corrigir(self, usuario_id: str, empresa_id: str, nota_id: str, *, correcao: str, mestra: bytes) -> dict:
+        nota = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
+        if nota["status"] != "emitida" or not nota["protocolo"]:
+            raise Erro(409, "nota_nao_corrigivel", "carta de correção só vale para NF-e autorizada e não cancelada")
+        texto = nfe._texto(correcao, 1000)
+        if len(texto) < 15:
+            raise Erro(422, "correcao_curta", "o texto da carta de correção precisa ter de 15 a 1000 caracteres")
+        sefaz, chave_priv, cert = self._sefaz_da_nota(usuario_id, empresa_id, nota, mestra)
+        aberta = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and status = 'desconhecido' "
+                                   "order by sequencia desc limit 1", (nota["id"], nfe.CARTA_CORRECAO)).fetchone()
+        if aberta:  # a anterior ficou sem resposta: reenvia ELA (mesmo XML); 573 = já estava registrada
+            ev = self._enviar_evento(sefaz, nota, self._evento_por_id(aberta[0]), chave_priv, cert, novo=False)
+            if ev["status"] == "desconhecido":
+                raise Erro(503, "sefaz_sem_resposta", "a SEFAZ não respondeu sobre a carta anterior; tente de novo")
+        ultima = self.c.bd.execute("select max(sequencia) from nfe_eventos where nota_id = ? and tipo = ? and "
+                                   "status = 'registrado'", (nota["id"], nfe.CARTA_CORRECAO)).fetchone()[0] or 0
+        seq = ultima + 1
+        if seq > nfe.MAX_SEQ_CCE:
+            raise Erro(409, "limite_cce", "esta nota já tem 20 cartas de correção, o limite da SEFAZ")
+        linha = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = ?",
+                                  (nota["id"], nfe.CARTA_CORRECAO, seq)).fetchone()
+        if linha:  # tentativa recusada nesta sequência: reaproveita com o texto novo
+            ev = self._salvar_evento(linha[0], texto=texto, status="pendente")
+        else:
+            ev_id = f"evt_{secrets.token_urlsafe(12)}"
+            with self.c.trava:
+                self.c.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
+                                  "values (?, ?, ?, ?, 'pendente', ?, ?, ?)",
+                                  (ev_id, nota["id"], nfe.CARTA_CORRECAO, seq, texto, _agora(), _agora()))
+            ev = self._evento_por_id(ev_id)
+        ev = self._enviar_evento(sefaz, nota, ev, chave_priv, cert, novo=True)
+        return self._resposta_evento(nota["id"], ev)
+

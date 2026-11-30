@@ -400,6 +400,99 @@ def interpretar(ret: ET.Element) -> Retorno:
                    bruto=ET.tostring(ret, encoding="unicode"))
 
 
+# ------------------------------------------------------------------------------------------------- eventos
+
+CANCELAMENTO, CARTA_CORRECAO = "110111", "110110"
+DESC_EVENTO = {CANCELAMENTO: "Cancelamento", CARTA_CORRECAO: "Carta de Correcao"}
+# Texto fixo da CC-e, igual a uma das duas enumerações do e110110_v1.00.xsd (a sem acento, aceita por todas as SEFAZ).
+CONDICAO_USO_CCE = (
+    "A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N, de 15 de dezembro de 1970 e "
+    "pode ser utilizada para regularizacao de erro ocorrido na emissao de documento fiscal, desde que o erro nao esteja "
+    "relacionado com: I - as variaveis que determinam o valor do imposto tais como: base de calculo, aliquota, "
+    "diferenca de preco, quantidade, valor da operacao ou da prestacao; II - a correcao de dados cadastrais que "
+    "implique mudanca do remetente ou do destinatario; III - a data de emissao ou de saida.")
+EVENTO_OK = {"135", "136", "155"}  # registrado e vinculado / registrado sem vínculo / cancelamento fora de prazo
+CANCELADA = {"101", "151", "155"}  # situação da NF-e (consulta) depois do cancelamento
+MAX_SEQ_CCE = 20
+
+
+@dataclass
+class Evento:
+    chave: str
+    cnpj: str
+    tipo: str  # CANCELAMENTO ou CARTA_CORRECAO
+    producao: bool
+    quando: dt.datetime
+    sequencia: int = 1
+    protocolo: str = ""  # nProt da autorização (cancelamento)
+    texto: str = ""  # xJust (cancelamento) ou xCorrecao (CC-e)
+
+
+def _texto_evento(texto: str, minimo: int, maximo: int, campo: str) -> str:
+    t = _texto(texto, maximo)
+    if len(t) < minimo:
+        raise NfeInvalida(f"{campo} precisa ter de {minimo} a {maximo} caracteres")
+    return t
+
+
+def montar_evento(ev: Evento) -> str:
+    """<evento> canônico sem assinatura. O Id é ID + tpEvento + chave + nSeqEvento (2 dígitos)."""
+    if not re.fullmatch(r"\d{44}", ev.chave):
+        raise NfeInvalida("chave de acesso precisa de 44 dígitos")
+    if ev.tipo not in DESC_EVENTO:
+        raise NfeInvalida("tipo de evento não suportado")
+    if not 1 <= ev.sequencia <= (MAX_SEQ_CCE if ev.tipo == CARTA_CORRECAO else 1):
+        raise NfeInvalida("sequência do evento fora do limite (até 20 cartas de correção por nota)")
+    if ev.tipo == CANCELAMENTO:
+        if not re.fullmatch(r"\d{15}", ev.protocolo):
+            raise NfeInvalida("protocolo de autorização ausente ou inválido")
+        det = [_el("descEvento", DESC_EVENTO[ev.tipo]), _el("nProt", ev.protocolo),
+               _el("xJust", _texto_evento(ev.texto, 15, 255, "a justificativa do cancelamento"))]
+    else:
+        det = [_el("descEvento", DESC_EVENTO[ev.tipo]),
+               _el("xCorrecao", _texto_evento(ev.texto, 15, 1000, "o texto da carta de correção")),
+               _el("xCondUso", CONDICAO_USO_CCE)]
+    quando = ev.quando.astimezone(BRASILIA).replace(microsecond=0).isoformat()
+    inf = [_el("cOrgao", ev.chave[:2]), _el("tpAmb", "1" if ev.producao else "2"), _el("CNPJ", _dig(ev.cnpj)),
+           _el("chNFe", ev.chave), _el("dhEvento", quando), _el("tpEvento", ev.tipo), _el("nSeqEvento", str(ev.sequencia)),
+           _el("verEvento", "1.00"), f'<detEvento versao="1.00">{"".join(det)}</detEvento>']
+    ident = f"ID{ev.tipo}{ev.chave}{ev.sequencia:02d}"
+    return f'<evento xmlns="{NS}" versao="1.00"><infEvento Id="{ident}">{"".join(inf)}</infEvento></evento>'
+
+
+@dataclass
+class RetornoEvento:
+    alcancou: bool
+    cstat: str = ""  # do evento (retEvento/infEvento); se o lote foi recusado, o do lote
+    motivo: str = ""
+    protocolo: str = ""
+    quando: str = ""
+    ret_xml: str = ""
+    lote_cstat: str = ""
+
+    @property
+    def registrado(self) -> bool:
+        return self.cstat in EVENTO_OK
+
+
+def interpretar_evento(ret: ET.Element) -> RetornoEvento:
+    lote = _t(ret, "cStat")
+    r = ret.find(f"{{{NS}}}retEvento")
+    if r is None:
+        return RetornoEvento(True, cstat=lote, motivo=_t(ret, "xMotivo"), lote_cstat=lote)
+    inf = r.find(f"{{{NS}}}infEvento")
+    ET.register_namespace("", NS)
+    return RetornoEvento(True, cstat=_t(inf, "cStat"), motivo=_t(inf, "xMotivo"), protocolo=_t(inf, "nProt"),
+                         quando=_t(inf, "dhRegEvento"), lote_cstat=lote,
+                         ret_xml=ET.tostring(r, encoding="unicode", short_empty_elements=False))
+
+
+def proc_evento(evento_assinado: str, ret_xml: str) -> str:
+    """Evento + retorno da SEFAZ: o XML que o emitente guarda (e manda ao contador) junto da NF-e."""
+    return (f'<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="{NS}" versao="1.00">'
+            f'{evento_assinado}{ret_xml}</procEventoNFe>')
+
+
 def nfe_proc(nfe_assinada: str, prot_xml: str) -> str:
     """NF-e + protocolo: o XML que o emitente guarda por 5 anos e manda ao cliente."""
     return f'<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="{NS}" versao="4.00">{nfe_assinada}{prot_xml}</nfeProc>'
@@ -463,6 +556,13 @@ class Sefaz:
         ret = self._chamar("autorizacao", f'<enviNFe xmlns="{NS}" versao="4.00"><idLote>{lote}</idLote>'
                                           f"<indSinc>1</indSinc>{nfe_assinada}</enviNFe>")
         return Retorno(False) if ret is None else interpretar(ret)
+
+    def evento(self, evento_assinado: str, lote: str) -> RetornoEvento:
+        if f"<tpAmb>{self._amb()}</tpAmb>" not in evento_assinado:
+            raise NfeInvalida("ambiente do evento diferente do ambiente da SEFAZ chamada")
+        ret = self._chamar("evento", f'<envEvento xmlns="{NS}" versao="1.00"><idLote>{lote}</idLote>'
+                                     f"{evento_assinado}</envEvento>")
+        return RetornoEvento(False) if ret is None else interpretar_evento(ret)
 
     def consultar(self, chave: str) -> Retorno:
         ret = self._chamar("consulta", f'<consSitNFe xmlns="{NS}" versao="4.00"><tpAmb>{self._amb()}</tpAmb>'
