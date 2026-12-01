@@ -85,6 +85,11 @@ docker compose exec nota-aberta /venv/bin/python admin.py senha pablo   # troca 
 docker compose exec nota-aberta /venv/bin/python admin.py listar
 ```
 
+No `/admin`, **Cadastrar cliente** cria a conta (e, se quiser, a primeira empresa) e mostra uma senha temporária, uma
+vez, para repassar ao cliente; no primeiro acesso o painel só deixa ele criar a senha dele. **Gerar nova senha**, no
+detalhe da conta, resolve o "esqueci a senha" (não há envio de e-mail ainda). As chaves de API da conta seguem
+funcionando nos dois casos.
+
 Senhas guardadas com scrypt; 5 erros seguidos travam o login por 15 minutos; há limite de tentativas e de cadastros
 por IP. O e-mail do cadastro ainda não é confirmado por mensagem (falta configurar envio de e-mail).
 

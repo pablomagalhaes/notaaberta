@@ -279,3 +279,79 @@ def test_admin_cli_cria_troca_lista_e_remove(tmp_path, monkeypatch, capsys):
     assert admin.main(["listar"]) == 0 and "pablo" in capsys.readouterr().out
     assert admin.main(["remover", "pablo"]) == 0 and c.admins() == []
     assert admin.main([]) == 2
+
+
+# ---------------------------------------------------------------- cadastro de cliente pelo admin
+
+EMPRESA = {"cnpj": CNPJ, "razao": "Lava Jato do Cliente", "municipio_ibge": 3301009, "regime": "simples"}
+
+
+def test_admin_cadastra_cliente_com_empresa_e_senha_temporaria_obriga_troca(app):
+    ck = _entrar_admin(app) | X
+    st, r, _ = _http(app, "POST", "/admin/api/contas", {"email": "Cliente@Loja.com", "nome": "Cliente", "empresa": EMPRESA}, ck)
+    assert st == 201 and r["usuario"]["email"] == "cliente@loja.com" and r["empresa"]["cnpj"] == CNPJ
+    temporaria = r["senha_temporaria"]
+    assert len(temporaria) == 16 and r["usuario"]["trocar_senha"] is True
+    # o cliente entra com a temporária: só /conta/eu e a troca funcionam
+    st, _, cks = _http(app, "POST", "/entrar/senha", {"email": "cliente@loja.com", "senha": temporaria}, X)
+    sess = {"Cookie": _cookie(cks, "na_sessao")}
+    st, eu, _ = _http(app, "GET", "/conta/eu", cab=sess)
+    assert st == 200 and eu["usuario"]["trocar_senha"] is True
+    st, corpo, _ = _http(app, "GET", f"/conta/empresas/{r['empresa']['id']}", cab=sess)
+    assert st == 403 and corpo["erro"]["codigo"] == "trocar_senha"
+    assert _http(app, "POST", "/conta/senha", {"atual": temporaria, "nova": temporaria}, sess | X)[1]["erro"]["codigo"] == "senha_repetida"
+    assert _http(app, "POST", "/conta/senha", {"atual": temporaria, "nova": BOA}, sess | X)[0] == 200
+    assert _http(app, "GET", f"/conta/empresas/{r['empresa']['id']}", cab=sess)[0] == 200
+    # a temporária não vale mais; a nova sim
+    assert _http(app, "POST", "/entrar/senha", {"email": "cliente@loja.com", "senha": temporaria}, X)[0] == 401
+    assert _http(app, "POST", "/entrar/senha", {"email": "cliente@loja.com", "senha": BOA}, X)[0] == 200
+
+
+def test_admin_cadastra_cliente_sem_empresa(app):
+    ck = _entrar_admin(app) | X
+    st, r, _ = _http(app, "POST", "/admin/api/contas", {"email": "so@conta.com"}, ck)
+    assert st == 201 and r["empresa"] is None and app["c"].empresas(r["usuario"]["id"]) == []
+
+
+@pytest.mark.parametrize("empresa,codigo", [
+    (EMPRESA | {"cnpj": "123"}, "cnpj_invalido"), (EMPRESA | {"razao": " "}, "razao_vazia"),
+    (EMPRESA | {"municipio_ibge": "abc"}, "municipio_invalido"), (EMPRESA | {"regime": "lucro"}, "regime_invalido"),
+])
+def test_empresa_invalida_nao_deixa_conta_pela_metade(app, empresa, codigo):
+    ck = _entrar_admin(app) | X
+    st, r, _ = _http(app, "POST", "/admin/api/contas", {"email": "x@y.com", "empresa": empresa}, ck)
+    assert st == 422 and r["erro"]["codigo"] == codigo
+    assert app["c"].bd.execute("select count(*) from usuarios").fetchone()[0] == 0
+
+
+def test_cnpj_de_outra_conta_ou_email_repetido_nao_cria_nada(app):
+    dono = app["c"].cadastrar_com_senha("dono@cnpj.com", BOA)
+    app["c"].cadastrar_empresa(dono["id"], CNPJ, "Dono", 3301009)
+    ck = _entrar_admin(app) | X
+    st, r, _ = _http(app, "POST", "/admin/api/contas", {"email": "novo@y.com", "empresa": EMPRESA}, ck)
+    assert st == 409 and r["erro"]["codigo"] == "cnpj_de_outra_conta"
+    st, r, _ = _http(app, "POST", "/admin/api/contas", {"email": "DONO@cnpj.com"}, ck)
+    assert st == 409 and r["erro"]["codigo"] == "email_ja_cadastrado"
+    assert app["c"].bd.execute("select count(*) from usuarios").fetchone()[0] == 1
+
+
+def test_nova_senha_pelo_admin_destrava_exige_troca_e_nao_derruba_as_chaves(app):
+    u = app["c"].cadastrar_com_senha("esqueceu@loja.com", BOA)
+    chave = app["c"].criar_chave(u["id"], "sistema")
+    for _ in range(5):  # travou de tanto errar
+        _http(app, "POST", "/entrar/senha", {"email": "esqueceu@loja.com", "senha": "errada-errada"}, X)
+    ck = _entrar_admin(app) | X
+    st, r, _ = _http(app, "POST", f"/admin/api/contas/{u['id']}/senha", None, ck)
+    assert st == 200 and len(r["senha_temporaria"]) == 16
+    assert _http(app, "POST", "/entrar/senha", {"email": "esqueceu@loja.com", "senha": BOA}, X)[0] == 401
+    assert _http(app, "POST", "/entrar/senha", {"email": "esqueceu@loja.com", "senha": r["senha_temporaria"]}, X)[0] == 200
+    assert _http(app, "GET", "/conta/empresas", cab={"Authorization": f"Bearer {chave}"})[0] != 403  # integração segue
+
+
+def test_nova_senha_em_conta_google_e_rotas_sem_admin(app):
+    g = app["c"].entrar_google({"sub": "g7", "email": "g@g.com", "verificado": True})
+    ck = _entrar_admin(app) | X
+    assert _http(app, "POST", f"/admin/api/contas/{g['id']}/senha", None, ck)[1]["erro"]["codigo"] == "conta_google"
+    assert _http(app, "POST", "/admin/api/contas/usu_naoexiste/senha", None, ck)[0] == 404
+    assert _http(app, "POST", "/admin/api/contas", {"email": "a@b.com"}, X)[0] == 401  # sem sessão de admin
+    assert _http(app, "POST", "/admin/api/contas", {"email": "a@b.com"}, _entrar_admin(app))[0] == 403  # sem X-Nota

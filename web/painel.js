@@ -317,6 +317,16 @@ async function carregar() {
   const { planos } = await api("GET", "/conta/planos");
   $("#fora").hidden = true; $("#dentro").hidden = false; $("#link-sair").hidden = false;
   $("#quem").textContent = EU.usuario.email;
+  $("#senha-caixa").hidden = EU.usuario.via !== "senha";
+  // Senha temporária (cadastro feito pelo admin ou senha nova): só a troca aparece até o cliente criar a dele.
+  // Para antes de carregar empresas e NF-e, que o servidor recusa (403 trocar_senha) enquanto a senha for temporária.
+  const temporaria = Boolean(EU.usuario.trocar_senha);
+  $("#dentro").classList.toggle("so-senha", temporaria);
+  $("#senha-temporaria-aviso").hidden = !temporaria;
+  $("#senha-caixa h2").textContent = temporaria ? "Crie a sua senha" : "Trocar senha";
+  $("#f-senha button[type=submit]").textContent = temporaria ? "Criar senha" : "Trocar";
+  $("#f-senha").atual.placeholder = temporaria ? "a senha temporária que você recebeu" : "";
+  if (temporaria) return;
   const amb = $("#ambiente");
   amb.hidden = false;
   amb.textContent = EU.producao ? "Escolha em cada nota: Teste (sem valor fiscal) ou Valor fiscal (nota de verdade)."
@@ -327,7 +337,6 @@ async function carregar() {
   if (!EU.producao) $('#f-emitir input[value="teste"]').checked = true;
   marcarAmbiente();
   plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU);
-  $("#senha-caixa").hidden = EU.usuario.via !== "senha";
   uso();
 }
 
@@ -455,7 +464,9 @@ $("#b-wh-apagar").onclick = async () => {
 $("#f-senha").onsubmit = async (ev) => {
   ev.preventDefault();
   try { await api("POST", "/conta/senha", { atual: ev.target.atual.value, nova: ev.target.nova.value });
-    ev.target.reset(); $("#r-senha").textContent = "Senha trocada."; } catch (e) { $("#r-senha").textContent = e.message; }
+    ev.target.reset(); $("#r-senha").textContent = "Senha trocada.";
+    if ($("#dentro").classList.contains("so-senha")) carregar();
+  } catch (e) { $("#r-senha").textContent = e.message; }
 };
 
 // UF e município vêm das tabelas da própria calculadora (motor da Receita).

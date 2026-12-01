@@ -10,6 +10,8 @@ Rotas:
   GET  /admin/api/eu                      GET  /admin/api/resumo
   GET  /admin/api/contas                  GET  /admin/api/contas/{usuario_id}
   POST /admin/api/contas/{usuario_id}/suspender {bloqueado: true|false}
+  POST /admin/api/contas {email, nome, empresa?: {cnpj, razao, municipio_ibge, regime, inscricao_municipal?}}
+  POST /admin/api/contas/{usuario_id}/senha       nova senha temporária (cliente esqueceu)
 """
 from __future__ import annotations
 
@@ -88,6 +90,14 @@ class Admin:
             return Resultado(200, self.resumo())
         if partes == ["contas"] and m == "GET":
             return Resultado(200, {"contas": self.contas()})
+        if partes == ["contas"] and m == "POST":
+            return Resultado(201, self.cadastrar(admin, self._json(corpo)))
+        if len(partes) == 3 and partes[0] == "contas" and partes[2] == "senha" and m == "POST":
+            self._conta_existe(partes[1])
+            temporaria = self.c.nova_senha_pelo_admin(partes[1])
+            print(f"admin {admin}: nova senha temporária para a conta {partes[1]}", flush=True)
+            return Resultado(200, {"senha_temporaria": temporaria,
+                                   "aviso": "repasse ao cliente; ela não aparece de novo e precisa ser trocada no 1º acesso"})
         if len(partes) == 2 and partes[0] == "contas" and m == "GET":
             return Resultado(200, self.conta(partes[1]))
         if len(partes) == 3 and partes[0] == "contas" and partes[2] == "suspender" and m == "POST":
@@ -151,6 +161,35 @@ class Admin:
             " and n.status = 'recusada') recusadas_mes "
             "from usuarios u order by coalesce((select max(ultimo) from uso_api a where a.usuario_id = u.id), u.criado) desc",
             (d7, d7, mes, mes, mes))
+
+    def _conta_existe(self, usuario_id: str) -> None:
+        if not re.fullmatch(r"usu_[A-Za-z0-9_-]{1,40}", usuario_id) or not self.c.usuario(usuario_id):
+            raise Erro(404, "conta_nao_encontrada", "conta não encontrada")
+
+    def cadastrar(self, admin: str, d: dict) -> dict:
+        """Conta (e-mail e senha temporária) e, se vier, a primeira empresa. A empresa é conferida antes: se der erro,
+        nada é criado."""
+        emp = d.get("empresa") or None
+        if emp is not None and not isinstance(emp, dict):
+            raise Erro(400, "json_invalido", "empresa precisa ser um objeto")
+        if emp:
+            self.c.conferir_empresa(str(emp.get("cnpj", "")), str(emp.get("razao", "")), emp.get("municipio_ibge"),
+                                    str(emp.get("regime") or "simples"))
+        u, temporaria = self.c.cadastrar_pelo_admin(str(d.get("email", "")), str(d.get("nome", "")))
+        empresa = None
+        if emp:
+            try:
+                empresa = self.c.cadastrar_empresa(u["id"], str(emp["cnpj"]), str(emp["razao"]), int(emp["municipio_ibge"]),
+                                                   str(emp.get("regime") or "simples"),
+                                                   str(emp.get("inscricao_municipal") or ""),
+                                                   str(emp.get("regime_especial") or "0"))
+            except Erro:
+                self.c.apagar_conta(u["id"])  # CNPJ cadastrado por outra conta no meio tempo: desfaz
+                raise
+        print(f"admin {admin}: cadastrou a conta {u['id']} ({u['email']})"
+              + (f" com a empresa {empresa['id']}" if empresa else ""), flush=True)
+        return {"usuario": u, "empresa": empresa, "senha_temporaria": temporaria,
+                "aviso": "repasse ao cliente; ela não aparece de novo e precisa ser trocada no 1º acesso"}
 
     def conta(self, usuario_id: str) -> dict:
         if not re.fullmatch(r"usu_[A-Za-z0-9_-]{1,40}", usuario_id):

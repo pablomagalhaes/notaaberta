@@ -87,7 +87,10 @@ async function detalhe(id) {
     <h2>${esc(u.email)}</h2>
     <p class="dica">${esc(u.nome || "")} · ${u.via === "senha" ? "e-mail e senha" : "Google"} · conta desde ${dataBr(u.criado)}</p>
     <div class="acoes"><button type="button" class="${u.bloqueado ? "" : "perigo"}" id="b-suspender">${u.bloqueado ? "Reativar conta" : "Suspender conta"}</button>
+      ${u.via === "senha" ? '<button type="button" class="secundario" id="b-nova-senha">Gerar nova senha</button>' : ""}
       <span class="dica">${u.bloqueado ? "Suspensa: chaves, login e emissão parados." : "Suspender para as chaves e o login na hora. Nada é apagado."}</span></div>
+    ${u.trocar_senha ? '<p class="dica">Ainda com a senha temporária: o cliente troca no primeiro acesso.</p>' : ""}
+    <p id="nova-senha" class="faixa" hidden></p>
 
     <h3>Empresas (${d.empresas.length})</h3>
     <div class="rolar"><table class="tabela"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Certificado</th><th class="num">Notas no mês</th></tr></thead><tbody>
@@ -123,6 +126,14 @@ async function detalhe(id) {
       ${d.webhook.entregas.map((e) => `<tr><td>${quando(e.criado)}</td><td><code>${esc(e.evento)}</code></td><td class="num">${n(e.tentativas)}</td>
         <td class="${e.ok ? "" : "tem-erro"}">${e.ok ? "entregue" : e.pendente ? "tentando de novo" : `falhou (HTTP ${e.status_http || "sem resposta"})`}</td></tr>`).join("") || '<tr><td colspan="4" class="dica">Nenhuma entrega ainda.</td></tr>'}
       </tbody></table></div>` : '<p class="dica">Sem webhook cadastrado.</p>'}`;
+  const bNova = $("#b-nova-senha");
+  if (bNova) bNova.onclick = async () => {
+    if (!confirm(`Gerar uma senha temporária nova para ${u.email}? A senha atual deixa de valer na hora.`)) return;
+    const r = await api("POST", `/admin/api/contas/${encodeURIComponent(id)}/senha`);
+    const p = $("#nova-senha"); p.hidden = false;
+    p.innerHTML = `Senha temporária: <code>${esc(r.senha_temporaria)}</code> <button type="button" class="secundario mini" data-copiar="${esc(r.senha_temporaria)}">Copiar</button><br><span class="dica">Repasse ao cliente; ela não aparece de novo e ele troca no primeiro acesso.</span>`;
+    copiaveis(p);
+  };
   $("#b-suspender").onclick = async () => {
     const vai = !u.bloqueado;
     if (vai && !confirm(`Suspender ${u.email}? As chaves e o login param na hora.`)) return;
@@ -156,5 +167,50 @@ $("#f-entrar").onsubmit = async (ev) => {
 };
 $("#sair").onclick = async () => { await api("POST", "/admin/sair"); carregar(); };
 $("#busca").oninput = tabelaContas;
+
+// ---------------------------------------------------------------- cadastrar cliente
+function copiaveis(el) {
+  el.querySelectorAll("[data-copiar]").forEach((b) => { b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = "Copiado"; } catch (e) { b.textContent = "Selecione e copie"; }
+  }; });
+}
+const fCli = $("#f-cliente");
+fCli.com_empresa.onchange = () => { $("#cliente-empresa").hidden = !fCli.com_empresa.checked; };
+$("#b-novo-cliente").onclick = () => {
+  fCli.reset(); fCli.hidden = false; $("#cliente-empresa").hidden = false; $("#cliente-pronto").hidden = true;
+  $("#r-cliente").textContent = ""; fCli.municipio.disabled = true; $("#novo-cliente").showModal(); fCli.email.focus();
+};
+// UF e município das tabelas do motor da Receita (as mesmas do painel do cliente).
+fetch("/api/calculadora/dados-abertos/ufs").then((r) => r.json()).then((ufs) => {
+  fCli.uf.innerHTML = '<option value="">Escolha</option>' + ufs.sort((a, b) => a.sigla.localeCompare(b.sigla)).map((x) => `<option>${esc(x.sigla)}</option>`).join("");
+  fCli.uf.onchange = async () => {
+    fCli.municipio.disabled = true;
+    const lista = await (await fetch(`/api/calculadora/dados-abertos/ufs/municipios?siglaUf=${encodeURIComponent(fCli.uf.value)}`)).json();
+    fCli.municipio.innerHTML = lista.map((x) => `<option value="${x.codigo}">${esc(x.nome)}</option>`).join(""); fCli.municipio.disabled = false;
+  };
+}).catch(() => { fCli.uf.innerHTML = '<option value="">Motor fora do ar</option>'; });
+fCli.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const comEmpresa = fCli.com_empresa.checked;
+  if (comEmpresa && (!fCli.cnpj.value.trim() || !fCli.razao.value.trim() || !fCli.municipio.value)) {
+    $("#r-cliente").textContent = "Preencha CNPJ, razão social e município, ou desmarque a empresa."; return;
+  }
+  const corpo = { email: fCli.email.value.trim(), nome: fCli.nome.value.trim(),
+    ...(comEmpresa ? { empresa: { cnpj: fCli.cnpj.value, razao: fCli.razao.value.trim(), municipio_ibge: Number(fCli.municipio.value), regime: fCli.regime.value } } : {}) };
+  $("#r-cliente").textContent = "Cadastrando…";
+  try {
+    const r = await api("POST", "/admin/api/contas", corpo);
+    fCli.hidden = true;
+    const painel = `${location.origin}/painel.html`;
+    const pronto = $("#cliente-pronto"); pronto.hidden = false;
+    pronto.innerHTML = `<p><strong>Conta criada para ${esc(r.usuario.email)}</strong>${r.empresa ? `, com a empresa ${esc(r.empresa.razao)}` : ""}.</p>
+      <p class="faixa">Senha temporária: <code>${esc(r.senha_temporaria)}</code> <button type="button" class="secundario mini" data-copiar="${esc(r.senha_temporaria)}">Copiar</button></p>
+      <p>Envie ao cliente o endereço <code>${esc(painel)}</code>, o e-mail e a senha temporária. No primeiro acesso ele cria a senha dele.
+        A senha temporária não aparece de novo aqui; se perder, use "Gerar nova senha" na conta.</p>
+      <p><button type="button" class="secundario mini" data-copiar="${esc(`Acesso à Nota Aberta\nEndereço: ${painel}\nE-mail: ${r.usuario.email}\nSenha temporária: ${r.senha_temporaria}\nNo primeiro acesso você define a sua senha.`)}">Copiar mensagem para o cliente</button></p>`;
+    copiaveis(pronto);
+    carregar();
+  } catch (e) { $("#r-cliente").textContent = e.message; }
+};
 carregar();
 setInterval(() => { if (!$("#dentro").hidden && !$("#detalhe").open && document.visibilityState === "visible") carregar(); }, 60_000);

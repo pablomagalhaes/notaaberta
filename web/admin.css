@@ -60,3 +60,10 @@ button.perigo { background: var(--erro); color: #fff; border-color: var(--erro);
   border-bottom: 1px dashed var(--borda); }
 .trib-grade label { font-size: .78rem; }
 @media (max-width: 760px) { .trib-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.detalhe.estreito { width: min(560px, 94vw); }
+.dupla { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+.marcar { display: flex; align-items: center; gap: 8px; }
+.marcar input { width: auto; }
+fieldset.pilha { border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; margin: 0; }
+.titulo-linha .acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#dentro.so-senha > :not(#senha-caixa) { display: none; }

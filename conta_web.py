@@ -280,6 +280,9 @@ class Conta:
 
         u = self._exigir(cab, m)
         partes = [p for p in caminho.split("/") if p][1:]  # sem o "conta"
+        # Senha temporária trava só a sessão do painel; as chaves de API seguem (a integração não pode cair por isso).
+        if u.get("trocar_senha") and self._ctx.quem and self._ctx.quem[1] == "painel" and partes not in (["eu"], ["senha"]):
+            raise Erro(403, "trocar_senha", "troque a senha temporária antes de continuar")
         escopo = u.get("escopo")
         if escopo:  # chave de loja: só a própria empresa; não cria empresa, chave nem webhook
             if partes == ["eu"] and m == "GET":

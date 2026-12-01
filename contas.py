@@ -62,7 +62,9 @@ COLUNAS_NOVAS = {"empresas": [("inscricao_municipal", "text not null default ''"
                  "chaves": [("empresa_id", "text references empresas(id) on delete cascade"),
                             ("ultimo_uso", "text not null default ''")],
                  # Suspensão pelo admin: chave e sessão param de valer, nada é apagado.
-                 "usuarios": [("bloqueado", "integer not null default 0")]}
+                 "usuarios": [("bloqueado", "integer not null default 0")],
+                 # Senha temporária (cadastro ou nova senha pelo admin): o painel exige a troca antes de tudo.
+                 "senhas": [("trocar", "integer not null default 0")]}
 # TSRegEspTrib do XSD 1.01 da NFS-e nacional (nfelib 3.3.0, nfse/schemas/v1_0/tiposSimples_v1.01.xsd).
 REGIMES_ESPECIAIS = {"0": "Nenhum", "1": "Ato Cooperado (Cooperativa)", "2": "Estimativa", "3": "Microempresa Municipal",
                      "4": "Notário ou Registrador", "5": "Profissional Autônomo", "6": "Sociedade de Profissionais",
@@ -196,12 +198,13 @@ class Contas:
             return self.usuario(uid)
 
     def usuario(self, uid: str) -> dict | None:
-        linha = self.bd.execute("select id, email, nome, criado, bloqueado, google_sub from usuarios where id = ?",
+        linha = self.bd.execute("select u.id, u.email, u.nome, u.criado, u.bloqueado, u.google_sub, coalesce(s.trocar, 0) "
+                                "trocar_senha from usuarios u left join senhas s on s.usuario_id = u.id where u.id = ?",
                                 (uid,)).fetchone()
         if not linha:
             return None
         u = dict(linha)
-        u["bloqueado"] = bool(u["bloqueado"])
+        u["bloqueado"], u["trocar_senha"] = bool(u["bloqueado"]), bool(u["trocar_senha"])
         u["via"] = "senha" if u.pop("google_sub").startswith("senha:") else "google"
         return u
 
@@ -257,8 +260,62 @@ class Contas:
         if not self._conferir_com_trava("senhas", "usuario_id", usuario_id, atual, time.time()):
             raise Erro(401, "login_invalido", "senha atual incorreta")
         validar_senha(nova)
+        if hmac.compare_digest(nova, atual):
+            raise Erro(422, "senha_repetida", "escolha uma senha diferente da atual")
         with self.trava:
-            self.bd.execute("update senhas set hash = ? where usuario_id = ?", (hash_senha(nova), usuario_id))
+            self.bd.execute("update senhas set hash = ?, trocar = 0 where usuario_id = ?", (hash_senha(nova), usuario_id))
+
+    # ------------------------------------------------- cadastro e senha pelo admin
+
+    @staticmethod
+    def _senha_temporaria() -> str:
+        """16 caracteres sem os que se confundem ao ditar (0/O, 1/l/I): o admin repassa ao cliente."""
+        alfabeto = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        while True:
+            s = "".join(secrets.choice(alfabeto) for _ in range(16))
+            if len(set(s)) >= 8:
+                return s
+
+    def conferir_empresa(self, cnpj: str, razao: str, municipio_ibge, regime: str) -> None:
+        """As mesmas regras de cadastrar_empresa, sem gravar: o admin cria conta + empresa sem sobrar conta pela metade."""
+        cnpj = certificado.so_digitos(cnpj)
+        if len(cnpj) != 14:
+            raise Erro(422, "cnpj_invalido", "CNPJ precisa ter 14 dígitos")
+        if not (razao or "").strip():
+            raise Erro(422, "razao_vazia", "informe a razão social")
+        try:
+            ok = 1_000_000 <= int(municipio_ibge) <= 9_999_999
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise Erro(422, "municipio_invalido", "código IBGE do município tem 7 dígitos")
+        if regime not in ("simples", "mei", "normal"):
+            raise Erro(422, "regime_invalido", "regime é simples, mei ou normal")
+        if self.bd.execute("select 1 from empresas where cnpj = ?", (cnpj,)).fetchone():
+            raise Erro(409, "cnpj_de_outra_conta", "esse CNPJ já está cadastrado em uma conta")
+
+    def cadastrar_pelo_admin(self, email: str, nome: str) -> tuple[dict, str]:
+        """Conta com senha temporária (mostrada uma vez ao admin) que o cliente troca no primeiro acesso."""
+        temporaria = self._senha_temporaria()
+        u = self.cadastrar_com_senha(email, temporaria, nome)
+        with self.trava:
+            self.bd.execute("update senhas set trocar = 1 where usuario_id = ?", (u["id"],))
+        return self.usuario(u["id"]), temporaria
+
+    def nova_senha_pelo_admin(self, usuario_id: str) -> str:
+        """Cliente esqueceu a senha (não há envio de e-mail): senha temporária nova, destrava, exige troca."""
+        if not self.bd.execute("select 1 from senhas where usuario_id = ?", (usuario_id,)).fetchone():
+            raise Erro(409, "conta_google", "esta conta entra com o Google e não tem senha")
+        temporaria = self._senha_temporaria()
+        with self.trava:
+            self.bd.execute("update senhas set hash = ?, trocar = 1, falhas = 0, travado_ate = 0 where usuario_id = ?",
+                            (hash_senha(temporaria), usuario_id))
+        return temporaria
+
+    def apagar_conta(self, usuario_id: str) -> None:
+        """Só para desfazer o cadastro do admin que falhou no meio (a conta acabou de nascer, vazia)."""
+        with self.trava:
+            self.bd.execute("delete from usuarios where id = ?", (usuario_id,))
 
     def suspender(self, usuario_id: str, bloqueado: bool) -> dict:
         if not self.usuario(usuario_id):

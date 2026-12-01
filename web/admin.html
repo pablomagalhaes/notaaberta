@@ -36,7 +36,8 @@
 
     <section class="cartao">
       <div class="titulo-linha"><h2>Contas</h2>
-        <input type="search" id="busca" placeholder="Buscar por e-mail ou nome" aria-label="Buscar conta"></div>
+        <span class="acoes"><input type="search" id="busca" placeholder="Buscar por e-mail ou nome" aria-label="Buscar conta">
+          <button type="button" id="b-novo-cliente">Cadastrar cliente</button></span></div>
       <div class="rolar"><table class="tabela" id="contas">
         <thead><tr><th>Conta</th><th>Entrada</th><th class="num">Empresas</th><th class="num">Chaves</th>
           <th class="num">Chamadas 7d</th><th class="num">Erros 7d</th><th class="num">Notas no mês</th><th>Último uso</th><th></th></tr></thead>
@@ -48,6 +49,27 @@
       <div class="rolar"><table class="tabela" id="rotas"><thead><tr><th>Operação</th><th class="num">Chamadas</th><th class="num">Erros</th></tr></thead><tbody></tbody></table></div>
     </section>
   </div>
+
+  <dialog id="novo-cliente" class="detalhe estreito" aria-labelledby="novo-titulo">
+    <form method="dialog" class="fechar"><button class="secundario mini">Fechar</button></form>
+    <h2 id="novo-titulo">Cadastrar cliente</h2>
+    <form id="f-cliente" class="pilha">
+      <label>E-mail do cliente <input name="email" type="email" required autocomplete="off"></label>
+      <label>Nome <input name="nome" maxlength="80" autocomplete="off"></label>
+      <label class="marcar"><input type="checkbox" name="com_empresa" checked> Já cadastrar a empresa (CNPJ)</label>
+      <fieldset id="cliente-empresa" class="pilha"><legend>Empresa</legend>
+        <label>CNPJ <input name="cnpj" inputmode="numeric" autocomplete="off"></label>
+        <label>Razão social <input name="razao" maxlength="150" autocomplete="off"></label>
+        <div class="dupla">
+          <label>UF <select name="uf"><option value="">Carregando…</option></select></label>
+          <label>Município <select name="municipio" disabled><option value="">Escolha a UF</option></select></label>
+        </div>
+        <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal</option></select></label>
+      </fieldset>
+      <div class="acoes"><button type="submit">Cadastrar</button><span class="dica" id="r-cliente" role="status"></span></div>
+    </form>
+    <div id="cliente-pronto" hidden></div>
+  </dialog>
 
   <dialog id="detalhe" class="detalhe">
     <form method="dialog" class="fechar"><button class="secundario mini" aria-label="Fechar">Fechar</button></form>
