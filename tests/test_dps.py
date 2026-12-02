@@ -153,8 +153,21 @@ def test_ibscbs_na_producao_restrita_vai_no_esquema_1_02_sem_finnfse_e_com_cst_d
     inf = lxml.fromstring(xml.encode()).find("n:infDPS", NFSE)
     assert [lxml.QName(f).localname for f in inf][-2:] == ["valores", "IBSCBS"]
     grupo = inf.find("n:IBSCBS", NFSE)
-    assert [lxml.QName(f).localname for f in grupo] == ["indFinal", "cIndOp", "indDest", "valores"]
+    assert [lxml.QName(f).localname for f in grupo] == ["indFinal", "cIndOp", "valores"]
     assert grupo.findtext("n:valores/n:trib/n:CST", namespaces=NFSE) == "000"
+
+
+def test_producao_restrita_leva_inddest_no_infdps_logo_depois_do_tomador_nt_009():
+    # E1235 da Sefin em 02/12/2026: "invalid child element 'serv' ... expected: 'indDest'".
+    for ibscbs in (G, None):
+        _, xml = _montar(producao=False, ibscbs=ibscbs, tomador=_toma())
+        nomes = [lxml.QName(f).localname for f in lxml.fromstring(xml.encode()).find("n:infDPS", NFSE)]
+        assert nomes[nomes.index("toma") + 1:nomes.index("toma") + 3] == ["indDest", "serv"]
+    _, xml = _montar(producao=False, tomador=None)
+    nomes = [lxml.QName(f).localname for f in lxml.fromstring(xml.encode()).find("n:infDPS", NFSE)]
+    assert nomes[nomes.index("prest") + 1:nomes.index("prest") + 3] == ["indDest", "serv"]
+    _, xml = _montar(producao=True, ibscbs=G)
+    assert [lxml.QName(f).localname for f in lxml.fromstring(xml.encode()).find("n:infDPS", NFSE)].count("indDest") == 0
 
 
 def test_sem_classificacao_a_dps_nao_leva_o_grupo_ibscbs():

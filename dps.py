@@ -11,6 +11,8 @@ produção. Mantidas as regras que ele aprendeu pagando:
   - grupo IBSCBS (Reforma Tributária) em dois formatos, medidos na Sefin em 20/11/2026: a produção ainda valida o
     esquema anterior (finNFSe dentro do grupo e CST/cClassTrib dentro de gIBSCBS); a produção restrita, o 1.02 (sem
     finNFSe no grupo e CST/cClassTrib direto em trib). Quem calcula CBS e IBS na nota é a Sefin; a DPS só classifica.
+  - produção restrita com a NT 009 (medido em 02/12/2026, E1235 "esperado indDest"): indDest saiu do IBSCBS e é
+    obrigatório em infDPS, logo depois de toma (0 = o destinatário é o próprio tomador).
 """
 from __future__ import annotations
 
@@ -98,7 +100,7 @@ def _ibscbs(g: IbsCbs | None, producao: bool) -> str:
     classe = [_el("CST", g.cst), _el("cClassTrib", g.cclass_trib)]
     trib = _el("trib", [_el("gIBSCBS", classe)] if producao else classe)
     return _el("IBSCBS", [_el("finNFSe", "0") if producao else "", _el("indFinal", g.ind_final), _el("cIndOp", g.cind_op),
-                          _el("indDest", g.ind_dest), _el("valores", [trib])])
+                          _el("indDest", g.ind_dest) if producao else "", _el("valores", [trib])])
 
 
 def _tributos(r: Retencoes, prestador: Prestador, valor_centavos: int) -> tuple[str, str]:
@@ -235,6 +237,7 @@ def montar(*, producao: bool, prestador: Prestador, serie: str, numero: int, emi
                       _el("regTrib", [_el("opSimpNac", OP_SIMPLES[prestador.regime]),
                                       _el("regApTribSN", "1") if me_epp else "", _el("regEspTrib", prestador.regime_especial)])]),
         toma,
+        "" if producao else _el("indDest", ibscbs.ind_dest if ibscbs else "0"),
         _el("serv", [_el("locPrest", [_el("cLocPrestacao", prestador.municipio_ibge)]), _el("cServ", cserv)]),
         _el("valores", [_el("vServPrest", [_el("vServ", _centavos(valor_centavos))]),
                         _el("trib", [trib_mun, trib_fed, tot])]),
