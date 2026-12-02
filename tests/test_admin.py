@@ -228,6 +228,20 @@ def test_admin_ve_contas_uso_e_detalhe(app):
     assert SENHA not in texto and "hash" not in texto and "pfx" not in texto and BOA not in texto
 
 
+def test_admin_lista_as_empresas_de_todas_as_contas_com_certificado_e_notas(app):
+    u, chave, loja, emp = _conta_com_loja(app)
+    SefinFalsa.roteiro = [ok()]
+    _http(app, "POST", f"/conta/empresas/{emp['id']}/notas",
+          {"codigo_servico": "010101", "descricao": "Lavagem", "valor": "80,00", "ref": "os-2"}, {"Authorization": f"Bearer {loja}"})
+    ck = _entrar_admin(app)
+    st, r, _ = _http(app, "GET", "/admin/api/empresas", cab=ck)
+    assert st == 200
+    [e] = r["empresas"]
+    assert e["cnpj"] == CNPJ and e["conta_email"] == "saas@exemplo.com" and e["usuario_id"] == u["id"]
+    assert e["certificado_ate"] and e["chaves"] == 1 and e["chamadas_7d"] >= 1 and e["nfse_teste_mes"] == 1
+    assert "pfx" not in json.dumps(r) and _http(app, "GET", "/admin/api/empresas")[0] == 401
+
+
 def test_admin_suspende_e_a_chave_e_o_login_param(app):
     u, chave, loja, emp = _conta_com_loja(app)
     ck = _entrar_admin(app)

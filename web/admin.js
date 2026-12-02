@@ -26,6 +26,7 @@ async function api(metodo, caminho, corpo) {
 }
 
 let CONTAS = [];
+let EMPRESAS = [];
 
 function kpis(r) {
   const itens = [
@@ -143,6 +144,38 @@ async function detalhe(id) {
   $("#detalhe").showModal();
 }
 
+const cnpjFmt = (v) => String(v || "").replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+const REGIME = { simples: "Simples", mei: "MEI", normal: "Regime normal" };
+
+function certificado(ate) {
+  if (!ate) return '<span class="selo-er">sem certificado</span>';
+  const dia = String(ate).slice(0, 10);  // só a data: "2027-10-21" sem hora viraria o dia anterior no fuso de Brasília
+  const dias = Math.ceil((new Date(`${dia}T23:59:59-03:00`) - Date.now()) / 86400000);
+  const txt = `até ${dataBr(`${dia}T12:00:00-03:00`)}`;
+  return dias < 0 ? `<span class="selo-er">vencido</span> <span class="dica">${txt}</span>`
+    : dias <= 30 ? `${txt}<br><span class="tem-erro">vence em ${dias} dia(s)</span>` : txt;
+}
+
+function tabelaEmpresas() {
+  const q = $("#busca-empresa").value.trim().toLowerCase();
+  const qd = q.replace(/\D/g, "");
+  const lista = EMPRESAS.filter((e) => !q || e.razao.toLowerCase().includes(q) || (qd && e.cnpj.includes(qd))
+    || e.conta_email.toLowerCase().includes(q) || (e.conta_nome || "").toLowerCase().includes(q));
+  $("#empresas tbody").innerHTML = lista.map((e) => {
+    const outras = [e.nfe_producao_mes ? `${n(e.nfe_producao_mes)} NF-e` : "", e.nfce_producao_mes ? `${n(e.nfce_producao_mes)} NFC-e` : ""]
+      .filter(Boolean).join(" · ");
+    return `<tr class="${e.conta_bloqueada ? "suspensa" : ""}">
+    <td><strong>${esc(e.razao)}</strong><br><span class="dica">${esc(cnpjFmt(e.cnpj))} · ${esc(REGIME[e.regime] || e.regime)} · IBGE ${esc(e.municipio_ibge)}</span></td>
+    <td>${esc(e.conta_nome || e.conta_email)}<br><span class="dica">${esc(e.conta_email)}${e.chaves ? ` · ${n(e.chaves)} chave(s) só dela` : ""}</span></td>
+    <td>${certificado(e.certificado_ate)}</td>
+    <td class="num">${n(e.chamadas_7d)}</td><td class="num${e.erros_7d ? " tem-erro" : ""}">${n(e.erros_7d)}</td>
+    <td class="num">${n(e.nfse_producao_mes)}<span class="dica"> NFS-e + ${n(e.nfse_teste_mes)} teste${e.nfse_recusadas_mes ? ` · ${n(e.nfse_recusadas_mes)} recusada(s)` : ""}${outras ? `<br>${outras}` : ""}</span></td>
+    <td>${quando(e.ultimo_uso)}</td>
+    <td><button type="button" class="secundario mini" data-conta="${esc(e.usuario_id)}">Conta</button></td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="dica">${EMPRESAS.length ? "Nenhuma empresa com esse filtro." : "Nenhuma empresa ainda."}</td></tr>`;
+  document.querySelectorAll("#empresas [data-conta]").forEach((b) => { b.onclick = () => detalhe(b.dataset.conta); });
+}
+
 async function carregar() {
   let eu;
   try { eu = await api("GET", "/admin/api/eu"); } catch (e) {
@@ -150,9 +183,11 @@ async function carregar() {
     return;
   }
   $("#fora").hidden = true; $("#dentro").hidden = false; $("#sair").hidden = false; $("#quem").textContent = eu.admin;
-  const [resumo, contas] = await Promise.all([api("GET", "/admin/api/resumo"), api("GET", "/admin/api/contas")]);
+  const [resumo, contas, empresas] = await Promise.all([api("GET", "/admin/api/resumo"), api("GET", "/admin/api/contas"),
+    api("GET", "/admin/api/empresas")]);
   CONTAS = contas.contas;
-  kpis(resumo); grafico(resumo.por_dia); tabelaContas();
+  EMPRESAS = empresas.empresas;
+  kpis(resumo); grafico(resumo.por_dia); tabelaContas(); tabelaEmpresas();
   $("#rotas tbody").innerHTML = resumo.top_rotas_7d.map((r) => `<tr><td><code>${esc(r.rota)}</code></td><td class="num">${n(r.chamadas)}</td>
     <td class="num${r.erros ? " tem-erro" : ""}">${n(r.erros)}</td></tr>`).join("") || '<tr><td colspan="3" class="dica">Sem chamadas em 7 dias.</td></tr>';
 }
@@ -167,6 +202,7 @@ $("#f-entrar").onsubmit = async (ev) => {
 };
 $("#sair").onclick = async () => { await api("POST", "/admin/sair"); carregar(); };
 $("#busca").oninput = tabelaContas;
+$("#busca-empresa").oninput = tabelaEmpresas;
 
 // ---------------------------------------------------------------- cadastrar cliente
 function copiaveis(el) {

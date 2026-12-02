@@ -9,6 +9,7 @@ Rotas:
   POST /admin/entrar {usuario, senha}     POST /admin/sair
   GET  /admin/api/eu                      GET  /admin/api/resumo
   GET  /admin/api/contas                  GET  /admin/api/contas/{usuario_id}
+  GET  /admin/api/empresas                todas as empresas (lojas) de todas as contas, com certificado, uso e notas
   POST /admin/api/contas/{usuario_id}/suspender {bloqueado: true|false}
   POST /admin/api/contas {email, nome, empresa?: {cnpj, razao, municipio_ibge, regime, inscricao_municipal?}}
   POST /admin/api/contas/{usuario_id}/senha       nova senha temporária (cliente esqueceu)
@@ -90,6 +91,8 @@ class Admin:
             return Resultado(200, self.resumo())
         if partes == ["contas"] and m == "GET":
             return Resultado(200, {"contas": self.contas()})
+        if partes == ["empresas"] and m == "GET":
+            return Resultado(200, {"empresas": self.empresas()})
         if partes == ["contas"] and m == "POST":
             return Resultado(201, self.cadastrar(admin, self._json(corpo)))
         if len(partes) == 3 and partes[0] == "contas" and partes[2] == "senha" and m == "POST":
@@ -161,6 +164,33 @@ class Admin:
             " and n.status = 'recusada') recusadas_mes "
             "from usuarios u order by coalesce((select max(ultimo) from uso_api a where a.usuario_id = u.id), u.criado) desc",
             (d7, d7, mes, mes, mes))
+
+    def empresas(self) -> list[dict]:
+        """Cada empresa (a loja de um SaaS como o SparkAuto, ou o CNPJ de um cliente direto) com a conta dona,
+        certificado, chaves só dela, uso da API em 7 dias e notas do mês (NFS-e, e NF-e/NFC-e quando a tabela existe)."""
+        mes, d7 = mes_atual(), _dia(6)
+        tabelas = {r[0] for r in self.c.bd.execute("select name from sqlite_master where type = 'table'")}
+
+        def notas(tabela: str, cond: str) -> str:
+            if tabela not in tabelas:
+                return "0"
+            return f"(select count(*) from {tabela} x where x.empresa_id = e.id and x.mes = :mes and {cond})"
+
+        emitida_prod, emitida_teste = "status = 'emitida' and producao = 1", "status = 'emitida' and producao = 0"
+        sql = ("select e.id, e.razao, e.cnpj, e.municipio_ibge, e.regime, e.criado, u.id usuario_id, u.email conta_email, "
+               "u.nome conta_nome, u.bloqueado conta_bloqueada, c.valido_ate certificado_ate, "
+               "(select count(*) from chaves k where k.empresa_id = e.id) chaves, "
+               "(select coalesce(sum(chamadas), 0) from uso_api a where a.empresa_id = e.id and a.dia >= :d7) chamadas_7d, "
+               "(select coalesce(sum(erros), 0) from uso_api a where a.empresa_id = e.id and a.dia >= :d7) erros_7d, "
+               "(select max(ultimo) from uso_api a where a.empresa_id = e.id) ultimo_uso, "
+               + notas("notas", emitida_prod) + " nfse_producao_mes, "
+               + notas("notas", emitida_teste) + " nfse_teste_mes, "
+               + notas("notas", "status = 'recusada'") + " nfse_recusadas_mes, "
+               + notas("nfe_notas", emitida_prod) + " nfe_producao_mes, "
+               + notas("nfce_notas", emitida_prod) + " nfce_producao_mes "
+               "from empresas e join usuarios u on u.id = e.usuario_id left join certificados c on c.empresa_id = e.id "
+               "order by coalesce((select max(ultimo) from uso_api a where a.empresa_id = e.id), e.criado) desc")
+        return self._linhas(sql, {"mes": mes, "d7": d7})
 
     def _conta_existe(self, usuario_id: str) -> None:
         if not re.fullmatch(r"usu_[A-Za-z0-9_-]{1,40}", usuario_id) or not self.c.usuario(usuario_id):

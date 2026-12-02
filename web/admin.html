@@ -45,6 +45,16 @@
     </section>
 
     <section class="cartao">
+      <div class="titulo-linha"><h2>Empresas</h2>
+        <span class="acoes"><input type="search" id="busca-empresa" placeholder="Buscar por razão social, CNPJ ou conta" aria-label="Buscar empresa"></span></div>
+      <p class="dica">Cada CNPJ que emite pela API. As lojas de um SaaS (ex.: SparkAuto) aparecem aqui, cada uma com a sua conta dona.</p>
+      <div class="rolar"><table class="tabela" id="empresas">
+        <thead><tr><th>Empresa</th><th>Conta</th><th>Certificado</th><th class="num">Chamadas 7d</th><th class="num">Erros 7d</th>
+          <th class="num">Notas no mês</th><th>Último uso</th><th></th></tr></thead>
+        <tbody></tbody></table></div>
+    </section>
+
+    <section class="cartao">
       <h2>Operações mais usadas · 7 dias</h2>
       <div class="rolar"><table class="tabela" id="rotas"><thead><tr><th>Operação</th><th class="num">Chamadas</th><th class="num">Erros</th></tr></thead><tbody></tbody></table></div>
     </section>
