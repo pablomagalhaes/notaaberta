@@ -28,6 +28,7 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/notas", "Lista as NFS-e com status, chave, erros explicados e tributos."),
     ("POST", "/conta/empresas/{empresa_id}/notas/{nota_id}/cancelar", "Cancela a NFS-e (evento 101101): motivo_codigo e motivo."),
     ("GET", "/conta/empresas/{empresa_id}/notas/{nota_id}/pdf", "PDF oficial da NFS-e (DANFSe da Receita)."),
+    ("GET", "/conta/empresas/{empresa_id}/notas/{nota_id}/xml", "XML da NFS-e autorizada pela Sefin (emitida ou cancelada)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/cadastro", "Cadastro da empresa para NF-e de produto (IE, endereço)."),
     ("PUT", "/conta/empresas/{empresa_id}/nfe/cadastro", "Grava o cadastro de NF-e."),
     ("POST", "/conta/empresas/{empresa_id}/nfe", "Emite a NF-e (modelo 55) de produto, Simples Nacional ou MEI."),
@@ -47,6 +48,20 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/nfe/inutilizacoes/{id}/xml", "XML da inutilização homologada (ProcInutNFe)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos/{evento_id}/xml", "XML do evento registrado (procEventoNFe)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{nota_id}/eventos/{evento_id}/pdf", "PDF da carta de correção (DACCE)."),
+    ("GET", "/conta/empresas/{empresa_id}/nfce/cadastro", ("Cadastro da NFC-e: o mesmo IE e endereço da NF-e, série da "
+                                                          "NFC-e, próximo número e qual ambiente ainda pede CSC.")),
+    ("PUT", "/conta/empresas/{empresa_id}/nfce/cadastro", (
+        "Grava série, próximo número e o CSC de cada ambiente (`csc_id_producao` + `csc_producao`, `csc_id_teste` + "
+        "`csc_teste`), cifrado no cofre. Aceita também IE e endereço.")),
+    ("POST", "/conta/empresas/{empresa_id}/nfce", (
+        "Emite a NFC-e (modelo 65), venda presencial a consumidor final: itens, pagamentos e `destinatario` opcional "
+        "(CPF ou CNPJ). Mesmo `ref` nunca gera segunda nota.")),
+    ("GET", "/conta/empresas/{empresa_id}/nfce", "Lista as NFC-e."),
+    ("GET", "/conta/empresas/{empresa_id}/nfce/{nota_id}/xml", "XML autorizado da NFC-e (nfeProc)."),
+    ("GET", "/conta/empresas/{empresa_id}/nfce/{nota_id}/pdf", "DANFE NFC-e (cupom com QR-Code) em PDF."),
+    ("POST", "/conta/empresas/{empresa_id}/nfce/{nota_id}/cancelar", (
+        "Cancela a NFC-e (evento 110111): `motivo` de 15 a 255 caracteres. O prazo é o da SEFAZ da UF.")),
+    ("POST", "/conta/empresas/{empresa_id}/nfce/inutilizar", "Inutiliza números da NFC-e que nunca viraram nota."),
     ("POST", "/conta/chaves", ("Cria uma chave de API: nome e empresa_id (opcional). Com empresa_id a chave só vale "
                                "para aquela empresa (chave por loja) e não cria empresas, chaves nem webhooks.")),
     ("DELETE", "/conta/chaves/{prefixo}", "Revoga a chave pelo prefixo (os 12 primeiros caracteres)."),
@@ -58,7 +73,7 @@ ROTAS = [
     ("DELETE", "/conta/webhook", "Apaga o webhook e cancela as entregas pendentes."),
 ]
 
-EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada, nfe.carta_correcao, nfe.inutilizada "
+EVENTOS_DOC = ("nfse.emitida, nfse.recusada, nfse.cancelada, nfe.emitida, nfe.recusada, nfe.denegada, nfe.cancelada, nfe.carta_correcao, nfe.inutilizada, nfce.emitida, nfce.recusada, nfce.denegada, nfce.cancelada, nfce.inutilizada "
                "e teste")
 VERIFICAR_PY = """import hashlib, hmac
 # ts = cabeçalho X-Nota-Timestamp; corpo = bytes crus do POST; assinatura = cabeçalho X-Nota-Assinatura

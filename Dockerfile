@@ -57,7 +57,7 @@ COPY --from=motor /src/native/libsqlitejdbc.so /rtc/native/libsqlitejdbc.so
 COPY --from=motor /src/LICENSE /rtc/LICENSE-receita-federal
 COPY --from=danfse /src/danfse-service /rtc/danfse-service
 WORKDIR /app
-COPY *.py planos.json sefaz_nfe.json icp-brasil-raizes.pem ./
+COPY *.py planos.json sefaz_nfe.json sefaz_nfce.json icp-brasil-raizes.pem ./
 COPY web ./web
 # /data: banco SQLite das contas (volume). Criado aqui com o dono certo: volume novo herda a permissão.
 RUN mkdir -p /data && chown 10001:10001 /data

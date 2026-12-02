@@ -233,6 +233,18 @@ def test_pdf_da_nota_vem_do_danfse_da_receita_e_nota_alheia_e_404(app, monkeypat
     assert st == 404
 
 
+def test_xml_da_nota_emitida_e_nota_alheia_e_404(app):
+    _, emp = _api(app, "POST", "/conta/empresas", {"cnpj": CNPJ, "razao": "Empresa", "municipio_ibge": 4205407})
+    _api(app, "POST", f"/conta/empresas/{emp['id']}/certificado", {"pfx_base64": base64.b64encode(fazer_pfx()).decode(), "senha": SENHA})
+    SefinFalsa.roteiro = [ok()]
+    _, nota = _api(app, "POST", f"/conta/empresas/{emp['id']}/notas", {"codigo_servico": "010101", "descricao": "S", "valor": "1"})
+    r = urllib.request.urlopen(urllib.request.Request(f"{app['url']}/conta/empresas/{emp['id']}/notas/{nota['id']}/xml",
+                                                      headers={"Authorization": f"Bearer {app['chave']}"}), timeout=10)
+    assert r.headers["Content-Type"].startswith("application/xml") and b"<nNFSe>" in r.read()
+    st, _ = _api(app, "GET", f"/conta/empresas/{emp['id']}/notas/nota_inexistente/xml")
+    assert st == 404
+
+
 def test_sem_danfse_ligado_o_pdf_responde_503_e_nao_quebra():
     with pytest.raises(contas.Erro) as e:
         conta_web.danfse("<NFSe/>", {})

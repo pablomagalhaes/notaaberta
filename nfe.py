@@ -15,10 +15,16 @@ alíquota (01, 02), sem incidência (04 a 09) ou outras (49, 99). A tributação
 decide é o contador); aqui só se monta e se calcula. Recusado antes de ir à SEFAZ: ST calculada na nota (CST 10, 30,
 70, 90), diferimento (51), IPI e venda interestadual a consumidor final não contribuinte (DIFAL).
 As autorizadoras das 27 UFs estão em `sefaz_nfe.json` (gerado da nfelib 3.3); só a SVRS foi medida emitindo.
+
+NFC-e (modelo 65, venda presencial ao consumidor final) sai do mesmo `montar` com `Venda(modelo="65")`: destinatário
+opcional (só CPF/CNPJ, sem IE), sempre presencial e dentro da UF, sem frete, DANFE NFC-e (tpImp 4) e o grupo
+infNFeSupl com o QR-Code e a URL de consulta da UF. Autorizadoras e URLs do QR-Code das 27 UFs em `sefaz_nfce.json`
+(gerado do sped-nfe). QR-Code versão 2 (com CSC) onde a UF ainda pede; versão 3 (sem CSC, NT 2025.001) onde já aceita.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import http.client
 import json
 import re
@@ -36,9 +42,13 @@ NS = "http://www.portalfiscal.inf.br/nfe"
 SOAP12 = "http://www.w3.org/2003/05/soap-envelope"
 AQUI = Path(__file__).resolve().parent
 SERVIDORES = json.loads((AQUI / "sefaz_nfe.json").read_text(encoding="utf-8"))
+SERVIDORES_NFCE = json.loads((AQUI / "sefaz_nfce.json").read_text(encoding="utf-8"))
+# NFC-e de homologação: além do destinatário, a descrição do 1º item tem de ser este texto (regra 373 do MOC).
+XPROD_HOMOLOGACAO = "NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
 CA_ICP = AQUI / "icp-brasil-raizes.pem"
 XNOME_HOMOLOGACAO = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
 VER_PROC = "nota-aberta-nfe-1"
+MODELOS = ("55", "65")
 CUF = {"RO": "11", "AC": "12", "AM": "13", "RR": "14", "PA": "15", "AP": "16", "TO": "17", "MA": "21", "PI": "22",
        "CE": "23", "RN": "24", "PB": "25", "PE": "26", "AL": "27", "SE": "28", "BA": "29", "MG": "31", "ES": "32",
        "RJ": "33", "SP": "35", "PR": "41", "SC": "42", "RS": "43", "MS": "50", "MT": "51", "GO": "52", "DF": "53"}
@@ -140,8 +150,9 @@ def cnpj_valido(cnpj: str) -> bool:
     return True
 
 
-def chave_acesso(cuf: str, quando: dt.datetime, cnpj: str, serie: int, nnf: int, tp_emis: int, cnf: str) -> str:
-    base = f"{cuf}{quando:%y%m}{_dig(cnpj):0>14}55{serie:03d}{nnf:09d}{tp_emis}{cnf}"
+def chave_acesso(cuf: str, quando: dt.datetime, cnpj: str, serie: int, nnf: int, tp_emis: int, cnf: str,
+                 modelo: str = "55") -> str:
+    base = f"{cuf}{quando:%y%m}{_dig(cnpj):0>14}{modelo}{serie:03d}{nnf:09d}{tp_emis}{cnf}"
     if len(base) != 43:
         raise NfeInvalida("chave de acesso fora do tamanho")
     return base + dv_mod11(base)
@@ -195,7 +206,7 @@ class Emitente:
 class Destinatario:
     documento: str  # CPF ou CNPJ
     nome: str
-    endereco: Endereco
+    endereco: Endereco | None  # NFC-e: opcional
     ie: str = ""  # vazio ou ISENTO = não contribuinte
     email: str = ""
 
@@ -238,7 +249,7 @@ class Pagamento:
 @dataclass
 class Venda:
     emitente: Emitente
-    destinatario: Destinatario
+    destinatario: Destinatario | None  # NFC-e: None = consumidor não identificado
     itens: list[Item]
     pagamentos: list[Pagamento]
     serie: int
@@ -250,10 +261,37 @@ class Venda:
     natureza: str = "VENDA DE MERCADORIA"
     informacoes: str = ""
     cnf: str = field(default_factory=lambda: f"{secrets.randbelow(100_000_000):08d}")
+    modelo: str = "55"
+    csc_id: str = ""  # NFC-e, QR-Code v2: identificador do CSC na SEFAZ
+    csc: str = ""  # NFC-e, QR-Code v2: o código (segredo) do CSC
+
+
+def qrcode_nfce(chave: str, uf: str, producao: bool, csc_id: str = "", csc: str = "") -> tuple[str, str]:
+    """(texto do QR-Code, URL de consulta por chave) da NFC-e emitida normal (tpEmis 1).
+
+    v2 (MOC DANFE NFC-e 5.00): p=chave|2|tpAmb|idCSC sem zeros à esquerda|SHA1(chave|2|tpAmb|idCSC + CSC) em hexa.
+    v3 (NT 2025.001): p=chave|3|tpAmb, sem CSC nem hash. A versão é a que a UF espera no ambiente (sefaz_nfce.json)."""
+    amb = "producao" if producao else "homologacao"
+    qr = SERVIDORES_NFCE["qrcode"][uf][amb]
+    tp = "1" if producao else "2"
+    if qr["versao"] == "3":
+        texto = f"{qr['url']}?p={chave}|3|{tp}"
+    else:
+        if not re.fullmatch(r"\d{1,6}", _dig(csc_id)) or not (csc or "").strip():
+            raise NfeInvalida(f"a SEFAZ-{uf} pede o CSC (código de segurança do contribuinte) e o seu identificador "
+                              f"para o QR-Code da NFC-e em {'produção' if producao else 'homologação'}; gere no site da SEFAZ")
+        pre = f"{chave}|2|{tp}|{int(_dig(csc_id))}"
+        texto = f"{qr['url']}?p={pre}|{hashlib.sha1((pre + csc.strip()).encode()).hexdigest().upper()}"
+    return texto, SERVIDORES_NFCE["url_chave"][uf][amb]
 
 
 def montar(v: Venda) -> tuple[str, str]:
     """(chave de acesso, XML canônico sem assinatura)."""
+    if v.modelo not in MODELOS:
+        raise NfeInvalida("modelo é 55 (NF-e) ou 65 (NFC-e)")
+    nfce = v.modelo == "65"
+    if nfce:
+        v.presencial, v.frete = True, Decimal(0)
     e, d = v.emitente, v.destinatario
     if e.regime not in CRT:
         raise NfeInvalida("regime do emitente: simples, mei ou normal")
@@ -263,12 +301,21 @@ def montar(v: Venda) -> tuple[str, str]:
     if not re.fullmatch(r"\d{2,14}", _dig(e.ie)):
         raise NfeInvalida("inscrição estadual do emitente é obrigatória na NF-e")
     e.endereco.validar("emitente")
-    d.endereco.validar("destinatário")
-    doc = _dig(d.documento)
-    if not (cpf_valido(doc) if len(doc) == 11 else cnpj_valido(doc)):
+    if d is None and not nfce:
+        raise NfeInvalida("a NF-e precisa do destinatário")
+    if d is not None and d.endereco is None and not nfce:
+        raise NfeInvalida("a NF-e precisa do endereço do destinatário")
+    if d is not None and d.endereco is not None:
+        d.endereco.validar("destinatário")
+    doc = _dig(d.documento) if d is not None else ""
+    if d is not None and not (cpf_valido(doc) if len(doc) == 11 else cnpj_valido(doc)):
         raise NfeInvalida("CPF ou CNPJ do destinatário inválido")
-    if not _texto(d.nome, 60):
+    if d is not None and not nfce and not _texto(d.nome, 60):
         raise NfeInvalida("nome do destinatário")
+    if nfce and d is not None and d.ie.strip() and d.ie.strip().upper() != "ISENTO":
+        raise NfeInvalida("NFC-e é para consumidor final: destinatário sem inscrição estadual (para contribuinte, NF-e)")
+    if nfce and d is not None and d.endereco is not None and d.endereco.uf != e.endereco.uf:
+        raise NfeInvalida("NFC-e é só para venda dentro da UF do emitente")
     if not v.itens or len(v.itens) > 990:
         raise NfeInvalida("a nota tem de 1 a 990 itens")
     if not (0 <= v.serie <= 999) or not (1 <= v.numero <= 999_999_999):
@@ -282,16 +329,19 @@ def montar(v: Venda) -> tuple[str, str]:
             raise NfeInvalida(f"item {n}: CSOSN aceito aqui: {', '.join(CSOSN)}")
         if it.cfop and not re.fullmatch(r"[56]\d{3}", it.cfop):
             raise NfeInvalida(f"item {n}: CFOP de saída começa com 5 (dentro da UF) ou 6 (fora)")
+        if nfce and it.cfop and it.cfop[0] != "5":
+            raise NfeInvalida(f"item {n}: NFC-e é venda dentro da UF; CFOP começa com 5 (ex.: 5102)")
         if it.quantidade <= 0 or it.total <= 0:
             raise NfeInvalida(f"item {n}: quantidade e valor maiores que zero")
         if not _texto(it.descricao, 120) or not _texto(it.codigo, 60):
             raise NfeInvalida(f"item {n}: código e descrição")
 
     agora = v.emitida_em.astimezone(BRASILIA).replace(microsecond=0)
-    cuf, uf_e, uf_d = CUF[e.endereco.uf], e.endereco.uf, d.endereco.uf
+    cuf, uf_e = CUF[e.endereco.uf], e.endereco.uf
+    uf_d = d.endereco.uf if d is not None and d.endereco is not None else uf_e
     cnf = v.cnf if v.cnf != f"{v.numero:08d}"[-8:] else f"{(int(v.cnf) + 1) % 100_000_000:08d}"
-    chave = chave_acesso(cuf, agora, e.cnpj, v.serie, v.numero, 1, cnf)
-    ie_dest = "" if d.ie.strip().upper() in ("", "ISENTO") else _dig(d.ie)
+    chave = chave_acesso(cuf, agora, e.cnpj, v.serie, v.numero, 1, cnf, v.modelo)
+    ie_dest = "" if d is None or d.ie.strip().upper() in ("", "ISENTO") else _dig(d.ie)
     contribuinte = bool(ie_dest)
     dentro = uf_e == uf_d
     if normal and not dentro and not contribuinte and any(it.cst_icms in ("00", "20") for it in v.itens):
@@ -318,18 +368,21 @@ def montar(v: Venda) -> tuple[str, str]:
     if (pagos != 0) if sem_pagamento else (pagos != vnf.quantize(Decimal("0.01"))):
         raise NfeInvalida(f"pagamentos ({pagos}) não fecham com o total da nota ({d2(vnf)})")
 
-    ide = [_el("cUF", cuf), _el("cNF", cnf), _el("natOp", _texto(v.natureza, 60)), _el("mod", "55"),
+    ide = [_el("cUF", cuf), _el("cNF", cnf), _el("natOp", _texto(v.natureza, 60)), _el("mod", v.modelo),
            _el("serie", str(v.serie)), _el("nNF", str(v.numero)), _el("dhEmi", agora.isoformat()), _el("tpNF", "1"),
-           _el("idDest", "1" if dentro else "2"), _el("cMunFG", _dig(e.endereco.municipio_ibge)), _el("tpImp", "1"),
+           _el("idDest", "1" if dentro else "2"), _el("cMunFG", _dig(e.endereco.municipio_ibge)),
+           _el("tpImp", "4" if nfce else "1"),
            _el("tpEmis", "1"), _el("cDV", chave[-1]), _el("tpAmb", "1" if v.producao else "2"), _el("finNFe", "1"),
            _el("indFinal", "0" if contribuinte else "1"), _el("indPres", "1" if v.presencial else "2"),
            # indIntermed só existe na venda não presencial (regra 435); aqui sempre sem intermediador.
            "" if v.presencial else _el("indIntermed", "0"), _el("procEmi", "0"), _el("verProc", VER_PROC)]
     emit = [_el("CNPJ", _dig(e.cnpj)), _el("xNome", _texto(e.razao, 60)), _opt("xFant", _texto(e.fantasia, 60)),
             e.endereco.xml("enderEmit"), _el("IE", _dig(e.ie)), _el("CRT", CRT[e.regime])]
-    dest = [_el("CNPJ" if len(doc) == 14 else "CPF", doc),
-            _el("xNome", XNOME_HOMOLOGACAO if not v.producao else _texto(d.nome, 60)), d.endereco.xml("enderDest"),
-            _el("indIEDest", "1" if contribuinte else "9"), _opt("IE", ie_dest), _opt("email", _texto(d.email, 60))]
+    dest = [] if d is None else [
+        _el("CNPJ" if len(doc) == 14 else "CPF", doc),
+        _opt("xNome", XNOME_HOMOLOGACAO if not v.producao else _texto(d.nome, 60)),
+        d.endereco.xml("enderDest") if d.endereco is not None else "",
+        _el("indIEDest", "1" if contribuinte else "9"), _opt("IE", ie_dest), _opt("email", _texto(d.email, 60))]
     dets = []
     somas = {k: Decimal(0) for k in ("vBC", "vICMS", "vFCP", "vPIS", "vCOFINS")}
     for n, (it, f) in enumerate(zip(v.itens, fretes), 1):
@@ -337,7 +390,8 @@ def montar(v: Venda) -> tuple[str, str]:
         if (cfop[0] == "5") != dentro:
             raise NfeInvalida(f"item {n}: CFOP {cfop} não combina com destino {'na' if dentro else 'fora da'} UF")
         gtin = _dig(it.gtin) or "SEM GTIN"
-        prod = [_el("cProd", _texto(it.codigo, 60)), _el("cEAN", gtin), _el("xProd", _texto(it.descricao, 120)),
+        xprod = XPROD_HOMOLOGACAO if nfce and not v.producao and n == 1 else _texto(it.descricao, 120)
+        prod = [_el("cProd", _texto(it.codigo, 60)), _el("cEAN", gtin), _el("xProd", xprod),
                 _el("NCM", _dig(it.ncm)), _opt("CEST", _dig(it.cest)), _el("CFOP", cfop), _el("uCom", _texto(it.unidade, 6)),
                 _el("qCom", dq(it.quantidade, 4)), _el("vUnCom", dq(it.valor_unitario, 10)), _el("vProd", d2(it.total)),
                 _el("cEANTrib", gtin), _el("uTrib", _texto(it.unidade, 6)), _el("qTrib", dq(it.quantidade, 4)),
@@ -362,15 +416,23 @@ def montar(v: Venda) -> tuple[str, str]:
     tot += [_el(t, zero) for t in ("vSeg", "vDesc", "vII", "vIPI", "vIPIDevol")]
     tot += [_el("vPIS", d2(somas["vPIS"])), _el("vCOFINS", d2(somas["vCOFINS"])), _el("vOutro", zero)]
     tot += [_el("vNF", d2(vnf))]
+    # NFC-e com cartão ou PIX leva o grupo card; tpIntegra 2 = pagamento não integrado ao sistema de automação.
     pag = [_el("detPag", [_el("indPag", "0"), _el("tPag", PAGAMENTOS[p.forma]),
                           _opt("xPag", _texto(p.descricao, 60) if p.forma == "outros" else ""),
-                          _el("vPag", d2(p.valor))]) for p in v.pagamentos]
+                          _el("vPag", d2(p.valor)),
+                          _el("card", [_el("tpIntegra", "2")]) if nfce and p.forma in ("credito", "debito", "pix") else ""])
+           for p in v.pagamentos]
     aviso = "" if normal else (TEXTO_MEI if e.regime == "mei" else TEXTO_SIMPLES)
     texto = " ".join(x for x in (aviso, _texto(v.informacoes, 4000)) if x)
-    corpo = "".join([_el("ide", ide), _el("emit", emit), _el("dest", dest), *dets, _el("total", [_el("ICMSTot", tot)]),
+    corpo = "".join([_el("ide", ide), _el("emit", emit), _el("dest", dest) if dest else "", *dets,
+                     _el("total", [_el("ICMSTot", tot)]),
                      _el("transp", [_el("modFrete", "0" if frete else "9")]), _el("pag", pag),
                      *([_el("infAdic", [_el("infCpl", texto[:5000])])] if texto else [])])
-    return chave, f'<NFe xmlns="{NS}"><infNFe Id="NFe{chave}" versao="4.00">{corpo}</infNFe></NFe>'
+    supl = ""
+    if nfce:  # fora do infNFe (não entra na assinatura) e antes da Signature
+        qr, url_chave = qrcode_nfce(chave, uf_e, v.producao, v.csc_id, v.csc)
+        supl = f"<infNFeSupl><qrCode><![CDATA[{qr}]]></qrCode><urlChave>{dps._esc(url_chave)}</urlChave></infNFeSupl>"
+    return chave, f'<NFe xmlns="{NS}"><infNFe Id="NFe{chave}" versao="4.00">{corpo}</infNFe>{supl}</NFe>'
 
 
 def _pct(v: Decimal) -> str:
@@ -458,12 +520,13 @@ class Retorno:
         return self.cstat in ("100", "150")
 
 
-def autorizadora(uf: str) -> str:
-    return SERVIDORES["uf_autorizadora"][uf]
+def autorizadora(uf: str, modelo: str = "55") -> str:
+    return (SERVIDORES_NFCE if modelo == "65" else SERVIDORES)["uf_autorizadora"][uf]
 
 
-def url(uf: str, producao: bool, servico: str) -> str:
-    return SERVIDORES["autorizadoras"][autorizadora(uf)]["producao" if producao else "homologacao"][servico]
+def url(uf: str, producao: bool, servico: str, modelo: str = "55") -> str:
+    tabela = SERVIDORES_NFCE if modelo == "65" else SERVIDORES
+    return tabela["autorizadoras"][autorizadora(uf, modelo)]["producao" if producao else "homologacao"][servico]
 
 
 def envelope(servico: str, corpo: str) -> bytes:
@@ -609,6 +672,7 @@ class Inutilizacao:
     fim: int
     justificativa: str
     quando: dt.datetime
+    modelo: str = "55"
 
 
 def montar_inutilizacao(i: Inutilizacao) -> str:
@@ -625,9 +689,11 @@ def montar_inutilizacao(i: Inutilizacao) -> str:
     if len(xjust) < 15:
         raise NfeInvalida("a justificativa da inutilização precisa ter de 15 a 255 caracteres")
     cuf, ano, cnpj = CUF[i.uf], i.quando.astimezone(BRASILIA).strftime("%y"), _dig(i.cnpj)
-    ident = f"ID{cuf}{ano}{cnpj}55{i.serie:03d}{i.inicio:09d}{i.fim:09d}"
+    if i.modelo not in MODELOS:
+        raise NfeInvalida("modelo é 55 (NF-e) ou 65 (NFC-e)")
+    ident = f"ID{cuf}{ano}{cnpj}{i.modelo}{i.serie:03d}{i.inicio:09d}{i.fim:09d}"
     inf = [_el("tpAmb", "1" if i.producao else "2"), _el("xServ", "INUTILIZAR"), _el("cUF", cuf), _el("ano", ano),
-           _el("CNPJ", cnpj), _el("mod", "55"), _el("serie", str(i.serie)), _el("nNFIni", str(i.inicio)),
+           _el("CNPJ", cnpj), _el("mod", i.modelo), _el("serie", str(i.serie)), _el("nNFIni", str(i.inicio)),
            _el("nNFFin", str(i.fim)), _el("xJust", xjust)]
     return f'<inutNFe xmlns="{NS}" versao="4.00"><infInut Id="{ident}">{"".join(inf)}</infInut></inutNFe>'
 
@@ -673,10 +739,11 @@ def contexto(pfx: bytes, senha: str) -> ssl.SSLContext:
 
 
 class Sefaz:
-    def __init__(self, *, uf: str, producao: bool, pfx: bytes, senha: str, timeout: float = 60.0, transporte=None):
+    def __init__(self, *, uf: str, producao: bool, pfx: bytes, senha: str, timeout: float = 60.0, transporte=None,
+                 modelo: str = "55"):
         if uf not in CUF:
             raise NfeInvalida("UF inválida")
-        self.uf, self.producao, self.timeout = uf, producao, timeout
+        self.uf, self.producao, self.timeout, self.modelo = uf, producao, timeout, modelo
         self._pfx, self._senha = pfx, senha
         self._transporte = transporte or self._post
 
@@ -699,7 +766,7 @@ class Sefaz:
     def _chamar(self, servico: str, corpo: str) -> ET.Element | None:
         ns, op = SERVICOS[servico]
         cab = {"Content-Type": f'application/soap+xml; charset=utf-8; action="http://www.portalfiscal.inf.br/nfe/wsdl/{ns}/{op}"'}
-        resposta = self._transporte(url(self.uf, self.producao, servico), envelope(servico, corpo), cab)
+        resposta = self._transporte(url(self.uf, self.producao, servico, self.modelo), envelope(servico, corpo), cab)
         if resposta is None:
             return None
         try:

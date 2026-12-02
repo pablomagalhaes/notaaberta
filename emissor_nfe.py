@@ -80,18 +80,43 @@ def _dig(t) -> str:
     return re.sub(r"\D", "", str(t or ""))
 
 
+_TABELAS_DO_MODELO = re.compile(r"\bnfe_(notas|numeracao|eventos|inutilizacoes)\b")
+
+
+class _BdDoModelo:
+    """O mesmo banco, com as tabelas do modelo: a NFC-e (65) usa nfce_notas, nfce_numeracao, nfce_eventos e
+    nfce_inutilizacoes com exatamente a lógica da NF-e (numeração própria por modelo, como a SEFAZ). nfe_cadastro e as
+    demais tabelas da conta são as mesmas."""
+
+    def __init__(self, bd, prefixo: str):
+        self._bd, self._prefixo = bd, prefixo
+
+    def _sql(self, sql: str) -> str:
+        return sql if self._prefixo == "nfe" else _TABELAS_DO_MODELO.sub(rf"{self._prefixo}_\1", sql)
+
+    def execute(self, sql: str, *args):
+        return self._bd.execute(self._sql(sql), *args)
+
+    def executescript(self, sql: str):
+        return self._bd.executescript(self._sql(sql))
+
+
 class EmissorNfe:
+    MODELO = "55"
+    PREFIXO = "nfe"  # tabelas e eventos do webhook (nfe.emitida...)
+
     def __init__(self, contas: Contas, *, producao: bool, fabrica_sefaz=nfe.Sefaz, agora=None):
         # `producao` = o servidor PERMITE nota com valor fiscal; cada pedido escolhe (`ambiente`, padrão "teste").
         self.c, self.producao, self.fabrica_sefaz = contas, producao, fabrica_sefaz
         self.agora = agora or (lambda: dt.datetime.now(dt.timezone.utc))
-        self.c.bd.executescript(ESQUEMA)
+        self.bd = _BdDoModelo(contas.bd, self.PREFIXO)
+        self.bd.executescript(ESQUEMA)
 
     # ------------------------------------------------------------------ cadastro fiscal
 
     def cadastro(self, usuario_id: str, empresa_id: str) -> dict:
         emp = self.c.empresa(usuario_id, empresa_id)
-        linha = self.c.bd.execute("select dados from nfe_cadastro where empresa_id = ?", (empresa_id,)).fetchone()
+        linha = self.bd.execute("select dados from nfe_cadastro where empresa_id = ?", (empresa_id,)).fetchone()
         dados = json.loads(linha[0]) if linha else {}
         uf = nfe.UF_DO_CUF.get(str(emp["municipio_ibge"])[:2], "")
         return {"empresa_id": empresa_id, "regime": emp["regime"], "municipio_ibge": str(emp["municipio_ibge"]), "uf": uf,
@@ -117,7 +142,7 @@ class EmissorNfe:
         except nfe.NfeInvalida as e:
             raise Erro(422, "endereco_invalido", str(e)) from None
         with self.c.trava:
-            self.c.bd.execute("insert into nfe_cadastro values (?, ?, ?) on conflict(empresa_id) do update set "
+            self.bd.execute("insert into nfe_cadastro values (?, ?, ?) on conflict(empresa_id) do update set "
                               "dados = excluded.dados, atualizada = excluded.atualizada",
                               (empresa_id, json.dumps(dados, ensure_ascii=False), _agora()))
         # Quem já emite em outro sistema continua a numeração de lá: "próximo número" vale só para subir, nunca descer
@@ -139,26 +164,26 @@ class EmissorNfe:
         if n - 1 < atual:
             raise Erro(409, "numero_para_tras", f"a série {serie} já está no número {atual}; o próximo só pode subir")
         with self.c.trava:
-            self.c.bd.execute("insert into nfe_numeracao values (?, ?, ?, ?) on conflict(empresa_id, producao, serie) "
+            self.bd.execute("insert into nfe_numeracao values (?, ?, ?, ?) on conflict(empresa_id, producao, serie) "
                               "do update set ultimo = excluded.ultimo", (empresa_id, int(producao), serie, n - 1))
 
     def _ultimo(self, empresa_id: str, producao: bool, serie: int) -> int:
-        linha = self.c.bd.execute("select ultimo from nfe_numeracao where empresa_id = ? and producao = ? and serie = ?",
+        linha = self.bd.execute("select ultimo from nfe_numeracao where empresa_id = ? and producao = ? and serie = ?",
                                   (empresa_id, int(producao), serie)).fetchone()
         return linha[0] if linha else 0
 
     def _reservar(self, empresa_id: str, producao: bool, serie: int) -> int:
         with self.c.trava:
-            self.c.bd.execute("insert or ignore into nfe_numeracao values (?, ?, ?, 0)", (empresa_id, int(producao), serie))
-            self.c.bd.execute("update nfe_numeracao set ultimo = ultimo + 1 where empresa_id = ? and producao = ? and serie = ?",
+            self.bd.execute("insert or ignore into nfe_numeracao values (?, ?, ?, 0)", (empresa_id, int(producao), serie))
+            self.bd.execute("update nfe_numeracao set ultimo = ultimo + 1 where empresa_id = ? and producao = ? and serie = ?",
                               (empresa_id, int(producao), serie))
-            return self.c.bd.execute("select ultimo from nfe_numeracao where empresa_id = ? and producao = ? and serie = ?",
+            return self.bd.execute("select ultimo from nfe_numeracao where empresa_id = ? and producao = ? and serie = ?",
                                      (empresa_id, int(producao), serie)).fetchone()[0]
 
     def _devolver_numero(self, empresa_id: str, producao: bool, serie: int, numero: int) -> None:
         """Número de nota recusada volta só se foi o último reservado: no meio, devolver daria o mesmo número a duas."""
         with self.c.trava:
-            self.c.bd.execute("update nfe_numeracao set ultimo = ultimo - 1 where empresa_id = ? and producao = ? "
+            self.bd.execute("update nfe_numeracao set ultimo = ultimo - 1 where empresa_id = ? and producao = ? "
                               "and serie = ? and ultimo = ?", (empresa_id, int(producao), serie, numero))
 
     @staticmethod
@@ -171,22 +196,22 @@ class EmissorNfe:
     # ------------------------------------------------------------------ notas
 
     def nota_por_id(self, nota_id: str) -> dict:
-        n = dict(self.c.bd.execute("select * from nfe_notas where id = ?", (nota_id,)).fetchone())
+        n = dict(self.bd.execute("select * from nfe_notas where id = ?", (nota_id,)).fetchone())
         n["pedido"], n["erros"] = json.loads(n["pedido"]), json.loads(n["erros"])
         return n
 
     def _salvar(self, nota_id: str, **campos) -> dict:
-        antes = self.c.bd.execute("select status, empresa_id from nfe_notas where id = ?", (nota_id,)).fetchone()
+        antes = self.bd.execute("select status, empresa_id from nfe_notas where id = ?", (nota_id,)).fetchone()
         campos["atualizada"] = _agora()
         if "erros" in campos:
             campos["erros"] = json.dumps(campos["erros"], ensure_ascii=False)
         with self.c.trava:
-            self.c.bd.execute(f"update nfe_notas set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
+            self.bd.execute(f"update nfe_notas set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
                               (*campos.values(), nota_id))
         nota = self.nota_por_id(nota_id)
         novo = campos.get("status")
         if antes and novo in ('emitida', 'recusada', 'denegada', 'cancelada') and novo != antes["status"]:
-            self._avisar(antes["empresa_id"], f"nfe.{novo}", nota)
+            self._avisar(antes["empresa_id"], f"{self.PREFIXO}.{novo}", nota)
         return nota
 
     def _avisar(self, empresa_id: str, evento: str, nota: dict, extra: dict | None = None) -> None:
@@ -200,7 +225,7 @@ class EmissorNfe:
 
     def publica(self, n: dict) -> dict:
         p = n["pedido"]
-        eventos = [{"id": r[0], "tipo": NOME_EVENTO[r[1]], "sequencia": r[2], "tem_xml": bool(r[3])} for r in self.c.bd.execute(
+        eventos = [{"id": r[0], "tipo": NOME_EVENTO[r[1]], "sequencia": r[2], "tem_xml": bool(r[3])} for r in self.bd.execute(
             "select id, tipo, sequencia, xml != '' from nfe_eventos where nota_id = ? and status = 'registrado' "
             "order by tipo desc, sequencia", (n["id"],))]
         cce = sum(1 for e in eventos if e["tipo"] == "carta_correcao")
@@ -210,13 +235,13 @@ class EmissorNfe:
 
     def notas(self, usuario_id: str, empresa_id: str, limite: int = 50) -> list[dict]:
         self.c.empresa(usuario_id, empresa_id)
-        ids = self.c.bd.execute("select id from nfe_notas where empresa_id = ? order by criada desc limit ?",
+        ids = self.bd.execute("select id from nfe_notas where empresa_id = ? order by criada desc limit ?",
                                 (empresa_id, limite)).fetchall()
         return [self.publica(self.nota_por_id(i[0])) for i in ids]
 
     def xml(self, usuario_id: str, empresa_id: str, nota_id: str) -> tuple[str, str]:
         self.c.empresa(usuario_id, empresa_id)
-        linha = self.c.bd.execute("select id from nfe_notas where id = ? and empresa_id = ?", (nota_id, empresa_id)).fetchone()
+        linha = self.bd.execute("select id from nfe_notas where id = ? and empresa_id = ?", (nota_id, empresa_id)).fetchone()
         n = self.nota_por_id(linha[0]) if linha else None
         if not n or not n["xml"]:
             raise Erro(404, "xml_indisponivel", "o XML existe só para nota autorizada")
@@ -229,11 +254,11 @@ class EmissorNfe:
         ref = str(pedido.get("ref") or secrets.token_urlsafe(12))
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", ref):
             raise Erro(422, "ref_invalido", "ref aceita letras, números e _ . : - (até 64)")
-        linha = self.c.bd.execute("select id from nfe_notas where empresa_id = ? and ref = ?", (empresa_id, ref)).fetchone()
+        linha = self.bd.execute("select id from nfe_notas where empresa_id = ? and ref = ?", (empresa_id, ref)).fetchone()
         existente = self.nota_por_id(linha[0]) if linha else None
         if existente and existente["status"] in ("emitida", "denegada"):
             return self.publica(existente)
-        cad = self.cadastro(usuario_id, empresa_id)
+        cad = self._cadastro_emissao(usuario_id, empresa_id, mestra)
         if emp["regime"] not in nfe.CRT:
             raise Erro(422, "regime_sem_nfe", "regime da empresa sem NF-e por aqui")
         if not cad["pronto"]:
@@ -266,7 +291,7 @@ class EmissorNfe:
             nota_id = f"nfe_{secrets.token_urlsafe(12)}"
             numero = self._reservar(empresa_id, p["producao"], serie)
             with self.c.trava:
-                self.c.bd.execute("insert into nfe_notas (id, empresa_id, ref, status, pedido, producao, serie, numero, mes, "
+                self.bd.execute("insert into nfe_notas (id, empresa_id, ref, status, pedido, producao, serie, numero, mes, "
                                   "criada, atualizada) values (?, ?, ?, 'pendente', ?, ?, ?, ?, ?, ?, ?)",
                                   (nota_id, empresa_id, ref, json.dumps(p, ensure_ascii=False), int(p["producao"]), serie,
                                    numero, mes_atual(), _agora(), _agora()))
@@ -324,7 +349,15 @@ class EmissorNfe:
                                       str(x.get("descricao") or "")) for x in p["pagamentos"]],
             serie=nota["serie"], numero=nota["numero"], producao=p["producao"],
             emitida_em=self.agora() - ATRASO_RELOGIO, frete=Decimal(p["frete"]), presencial=p["presencial"],
-            natureza=p["natureza"], informacoes=p["informacoes"])
+            natureza=p["natureza"], informacoes=p["informacoes"], modelo=self.MODELO)
+
+    def _cadastro_emissao(self, usuario_id: str, empresa_id: str, mestra: bytes) -> dict:
+        """Cadastro usado ao emitir (a NFC-e acrescenta o CSC aberto do cofre, só em memória)."""
+        return self.cadastro(usuario_id, empresa_id)
+
+    def _completar(self, venda: nfe.Venda, cad: dict) -> nfe.Venda:
+        """Gancho do modelo (a NFC-e põe o CSC do QR-Code aqui)."""
+        return venda
 
     def _recusar(self, emp: dict, nota: dict, erros: list[dict]) -> dict:
         self.c.devolver_nota(emp["id"], nota["mes"])
@@ -333,7 +366,7 @@ class EmissorNfe:
 
     def _enviar(self, sefaz, emp: dict, cad: dict, nota: dict, chave_priv, cert, pulos: int = 0) -> dict:
         try:
-            chave, xml = nfe.montar(self._venda(emp, cad, nota))
+            chave, xml = nfe.montar(self._completar(self._venda(emp, cad, nota), cad))
         except nfe.NfeInvalida as e:
             return self._recusar(emp, nota, [{"codigo": "entrada", "mensagem": str(e)}])
         except (ValueError, KeyError) as e:
@@ -375,7 +408,7 @@ class EmissorNfe:
     # ------------------------------------------------------------------ eventos: cancelamento e carta de correção
 
     def _evento_por_id(self, evento_id: str) -> dict:
-        e = dict(self.c.bd.execute("select * from nfe_eventos where id = ?", (evento_id,)).fetchone())
+        e = dict(self.bd.execute("select * from nfe_eventos where id = ?", (evento_id,)).fetchone())
         e["erros"] = json.loads(e["erros"])
         return e
 
@@ -390,13 +423,13 @@ class EmissorNfe:
         if "erros" in campos:
             campos["erros"] = json.dumps(campos["erros"], ensure_ascii=False)
         with self.c.trava:
-            self.c.bd.execute(f"update nfe_eventos set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
+            self.bd.execute(f"update nfe_eventos set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
                               (*campos.values(), evento_id))
         return self._evento_por_id(evento_id)
 
     def _nota_da_empresa(self, usuario_id: str, empresa_id: str, nota_id: str) -> dict:
         self.c.empresa(usuario_id, empresa_id)
-        linha = self.c.bd.execute("select id from nfe_notas where id = ? and empresa_id = ?", (nota_id, empresa_id)).fetchone()
+        linha = self.bd.execute("select id from nfe_notas where id = ? and empresa_id = ?", (nota_id, empresa_id)).fetchone()
         if not linha:
             raise Erro(404, "nota_nao_encontrada", "NF-e não encontrada nesta empresa")
         return self.nota_por_id(linha[0])
@@ -411,12 +444,12 @@ class EmissorNfe:
 
     def eventos(self, usuario_id: str, empresa_id: str, nota_id: str) -> list[dict]:
         n = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
-        linhas = self.c.bd.execute("select id from nfe_eventos where nota_id = ? order by tipo, sequencia", (n["id"],))
+        linhas = self.bd.execute("select id from nfe_eventos where nota_id = ? order by tipo, sequencia", (n["id"],))
         return [self.evento_publico(self._evento_por_id(x[0])) for x in linhas.fetchall()]
 
     def evento_xml(self, usuario_id: str, empresa_id: str, nota_id: str, evento_id: str) -> tuple[dict, dict, str]:
         n = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
-        linha = self.c.bd.execute("select id from nfe_eventos where id = ? and nota_id = ?", (evento_id, n["id"])).fetchone()
+        linha = self.bd.execute("select id from nfe_eventos where id = ? and nota_id = ?", (evento_id, n["id"])).fetchone()
         e = self._evento_por_id(linha[0]) if linha else None
         if not e or not e["xml"]:
             raise Erro(404, "xml_indisponivel", "o XML existe só para evento registrado pela SEFAZ")
@@ -446,7 +479,7 @@ class EmissorNfe:
         if novo:
             try:
                 xml = nfe.montar_evento(nfe.Evento(
-                    chave=nota["chave"], cnpj=self.c.bd.execute("select cnpj from empresas where id = ?",
+                    chave=nota["chave"], cnpj=self.bd.execute("select cnpj from empresas where id = ?",
                                                                 (nota["empresa_id"],)).fetchone()[0],
                     tipo=ev["tipo"], producao=bool(nota["producao"]), quando=self.agora() - ATRASO_RELOGIO,
                     sequencia=ev["sequencia"], protocolo=nota["protocolo"], texto=ev["texto"]))
@@ -475,7 +508,7 @@ class EmissorNfe:
 
     def cancelar(self, usuario_id: str, empresa_id: str, nota_id: str, *, motivo: str, mestra: bytes) -> dict:
         nota = self._nota_da_empresa(usuario_id, empresa_id, nota_id)
-        linha = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = 1",
+        linha = self.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = 1",
                                   (nota["id"], nfe.CANCELAMENTO)).fetchone()
         ev = self._evento_por_id(linha[0]) if linha else None
         if nota["status"] == "cancelada":
@@ -497,7 +530,7 @@ class EmissorNfe:
         else:
             ev_id = f"evt_{secrets.token_urlsafe(12)}"
             with self.c.trava:
-                self.c.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
+                self.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
                                   "values (?, ?, ?, 1, 'pendente', ?, ?, ?)",
                                   (ev_id, nota["id"], nfe.CANCELAMENTO, texto, _agora(), _agora()))
             ev = self._evento_por_id(ev_id)
@@ -512,25 +545,25 @@ class EmissorNfe:
         if len(texto) < 15:
             raise Erro(422, "correcao_curta", "o texto da carta de correção precisa ter de 15 a 1000 caracteres")
         sefaz, chave_priv, cert = self._sefaz_da_nota(usuario_id, empresa_id, nota, mestra)
-        aberta = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and status = 'desconhecido' "
+        aberta = self.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and status = 'desconhecido' "
                                    "order by sequencia desc limit 1", (nota["id"], nfe.CARTA_CORRECAO)).fetchone()
         if aberta:  # a anterior ficou sem resposta: reenvia ELA (mesmo XML); 573 = já estava registrada
             ev = self._enviar_evento(sefaz, nota, self._evento_por_id(aberta[0]), chave_priv, cert, novo=False)
             if ev["status"] == "desconhecido":
                 raise Erro(503, "sefaz_sem_resposta", "a SEFAZ não respondeu sobre a carta anterior; tente de novo")
-        ultima = self.c.bd.execute("select max(sequencia) from nfe_eventos where nota_id = ? and tipo = ? and "
+        ultima = self.bd.execute("select max(sequencia) from nfe_eventos where nota_id = ? and tipo = ? and "
                                    "status = 'registrado'", (nota["id"], nfe.CARTA_CORRECAO)).fetchone()[0] or 0
         seq = ultima + 1
         if seq > nfe.MAX_SEQ_CCE:
             raise Erro(409, "limite_cce", "esta nota já tem 20 cartas de correção, o limite da SEFAZ")
-        linha = self.c.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = ?",
+        linha = self.bd.execute("select id from nfe_eventos where nota_id = ? and tipo = ? and sequencia = ?",
                                   (nota["id"], nfe.CARTA_CORRECAO, seq)).fetchone()
         if linha:  # tentativa recusada nesta sequência: reaproveita com o texto novo
             ev = self._salvar_evento(linha[0], texto=texto, status="pendente")
         else:
             ev_id = f"evt_{secrets.token_urlsafe(12)}"
             with self.c.trava:
-                self.c.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
+                self.bd.execute("insert into nfe_eventos (id, nota_id, tipo, sequencia, status, texto, criado, atualizado) "
                                   "values (?, ?, ?, ?, 'pendente', ?, ?, ?)",
                                   (ev_id, nota["id"], nfe.CARTA_CORRECAO, seq, texto, _agora(), _agora()))
             ev = self._evento_por_id(ev_id)
@@ -540,12 +573,12 @@ class EmissorNfe:
     # ------------------------------------------------------------------ inutilização de numeração
 
     def _inutilizado(self, empresa_id: str, producao: bool, serie: int, numero: int) -> bool:
-        return bool(self.c.bd.execute(
+        return bool(self.bd.execute(
             "select 1 from nfe_inutilizacoes where empresa_id = ? and producao = ? and serie = ? and status = 'registrada' "
             "and ? between inicio and fim", (empresa_id, int(producao), serie, numero)).fetchone())
 
     def _inut_por_id(self, inut_id: str) -> dict:
-        i = dict(self.c.bd.execute("select * from nfe_inutilizacoes where id = ?", (inut_id,)).fetchone())
+        i = dict(self.bd.execute("select * from nfe_inutilizacoes where id = ?", (inut_id,)).fetchone())
         i["erros"] = json.loads(i["erros"])
         return i
 
@@ -560,19 +593,19 @@ class EmissorNfe:
         if "erros" in campos:
             campos["erros"] = json.dumps(campos["erros"], ensure_ascii=False)
         with self.c.trava:
-            self.c.bd.execute(f"update nfe_inutilizacoes set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
+            self.bd.execute(f"update nfe_inutilizacoes set {', '.join(f'{k} = ?' for k in campos)} where id = ?",
                               (*campos.values(), inut_id))
         return self._inut_por_id(inut_id)
 
     def inutilizacoes(self, usuario_id: str, empresa_id: str) -> list[dict]:
         self.c.empresa(usuario_id, empresa_id)
-        ids = self.c.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? order by criada desc limit 50",
+        ids = self.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? order by criada desc limit 50",
                                 (empresa_id,)).fetchall()
         return [self.inut_publica(self._inut_por_id(x[0])) for x in ids]
 
     def inut_xml(self, usuario_id: str, empresa_id: str, inut_id: str) -> tuple[dict, str]:
         self.c.empresa(usuario_id, empresa_id)
-        linha = self.c.bd.execute("select id from nfe_inutilizacoes where id = ? and empresa_id = ?", (inut_id, empresa_id)).fetchone()
+        linha = self.bd.execute("select id from nfe_inutilizacoes where id = ? and empresa_id = ?", (inut_id, empresa_id)).fetchone()
         i = self._inut_por_id(linha[0]) if linha else None
         if not i or not i["xml"]:
             raise Erro(404, "xml_indisponivel", "o XML existe só para inutilização homologada pela SEFAZ")
@@ -583,13 +616,13 @@ class EmissorNfe:
         contador pede para inutilizar."""
         self.c.empresa(usuario_id, empresa_id)
         saida = []
-        for producao, serie, ultimo in self.c.bd.execute(
+        for producao, serie, ultimo in self.bd.execute(
                 "select producao, serie, ultimo from nfe_numeracao where empresa_id = ? and ultimo > 0 order by producao desc, serie",
                 (empresa_id,)).fetchall():
-            usados = {r[0] for r in self.c.bd.execute(
+            usados = {r[0] for r in self.bd.execute(
                 "select numero from nfe_notas where empresa_id = ? and producao = ? and serie = ? and status in "
                 "('emitida', 'denegada', 'cancelada', 'desconhecida', 'pendente')", (empresa_id, producao, serie))}
-            for ini, fim in self.c.bd.execute("select inicio, fim from nfe_inutilizacoes where empresa_id = ? and producao = ? "
+            for ini, fim in self.bd.execute("select inicio, fim from nfe_inutilizacoes where empresa_id = ? and producao = ? "
                                               "and serie = ? and status = 'registrada'", (empresa_id, producao, serie)):
                 usados.update(range(ini, fim + 1))
             baixo = max(1, ultimo - nfe.MAX_FAIXA_INUT + 1)
@@ -619,14 +652,14 @@ class EmissorNfe:
             raise Erro(422, "justificativa_curta", "a justificativa precisa ter de 15 a 255 caracteres")
         if not (1 <= inicio <= fim) or fim - inicio + 1 > nfe.MAX_FAIXA_INUT:
             raise Erro(422, "faixa_invalida", f"faixa de 1 a {nfe.MAX_FAIXA_INUT} números, com início até o fim")
-        ocupada = self.c.bd.execute(
+        ocupada = self.bd.execute(
             "select numero, status from nfe_notas where empresa_id = ? and producao = ? and serie = ? and numero between ? and ? "
             "and status in ('emitida', 'denegada', 'cancelada', 'desconhecida', 'pendente') order by numero limit 1",
             (empresa_id, int(producao), serie, inicio, fim)).fetchone()
         if ocupada:
             raise Erro(409, "numero_em_uso", f"o número {ocupada[0]} da série {serie} é de uma nota {ocupada[1]}; "
                                              "inutilização é só para número que nunca virou nota")
-        linha = self.c.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? and producao = ? and serie = ? "
+        linha = self.bd.execute("select id from nfe_inutilizacoes where empresa_id = ? and producao = ? and serie = ? "
                                   "and inicio = ? and fim = ?", (empresa_id, int(producao), serie, inicio, fim)).fetchone()
         atual = self._inut_por_id(linha[0]) if linha else None
         if atual and atual["status"] == "registrada":
@@ -640,7 +673,7 @@ class EmissorNfe:
         try:
             xml = nfe.montar_inutilizacao(nfe.Inutilizacao(uf=cad["uf"], cnpj=emp["cnpj"], producao=producao, serie=serie,
                                                            inicio=inicio, fim=fim, justificativa=justificativa,
-                                                           quando=self.agora()))
+                                                           quando=self.agora(), modelo=self.MODELO))
         except nfe.NfeInvalida as e:
             raise Erro(422, "inutilizacao_invalida", str(e)) from None
         assinado = nfe.assinar(xml, chave_priv, cert)
@@ -650,7 +683,7 @@ class EmissorNfe:
         else:
             inut_id = f"inu_{secrets.token_urlsafe(12)}"
             with self.c.trava:
-                self.c.bd.execute("insert into nfe_inutilizacoes (id, empresa_id, producao, serie, inicio, fim, status, "
+                self.bd.execute("insert into nfe_inutilizacoes (id, empresa_id, producao, serie, inicio, fim, status, "
                                   "justificativa, xml_assinado, criada, atualizada) values (?, ?, ?, ?, ?, ?, 'desconhecida', "
                                   "?, ?, ?, ?)", (inut_id, empresa_id, int(producao), serie, inicio, fim, justificativa,
                                                   assinado, _agora(), _agora()))
@@ -665,8 +698,8 @@ class EmissorNfe:
             i = self._salvar_inut(i["id"], status="registrada", erros=[], protocolo=r.protocolo, registrado_em=r.quando,
                                   **({"xml": nfe.proc_inut(i["xml_assinado"], r.ret_xml)} if r.inutilizada else {}))
             with self.c.trava:  # a numeração nunca volta para dentro da faixa
-                self.c.bd.execute("insert or ignore into nfe_numeracao values (?, ?, ?, 0)", (emp["id"], i["producao"], i["serie"]))
-                self.c.bd.execute("update nfe_numeracao set ultimo = max(ultimo, ?) where empresa_id = ? and producao = ? "
+                self.bd.execute("insert or ignore into nfe_numeracao values (?, ?, ?, 0)", (emp["id"], i["producao"], i["serie"]))
+                self.bd.execute("update nfe_numeracao set ultimo = max(ultimo, ?) where empresa_id = ? and producao = ? "
                                   "and serie = ?", (i["fim"], emp["id"], i["producao"], i["serie"]))
             self._avisar_inut(emp["id"], i)
             return i
@@ -680,7 +713,8 @@ class EmissorNfe:
         try:
             dono = self.c.dono_da_empresa(empresa_id)
             if dono:
-                self.c.notificar(dono, "nfe.inutilizada", {"empresa_id": empresa_id, "inutilizacao": self.inut_publica(i)})
+                self.c.notificar(dono, f"{self.PREFIXO}.inutilizada",
+                                 {"empresa_id": empresa_id, "inutilizacao": self.inut_publica(i)})
         except Exception as e:  # noqa: BLE001
-            print(f"aviso de nfe.inutilizada falhou: {type(e).__name__}: {e}", flush=True)
+            print(f"aviso de {self.PREFIXO}.inutilizada falhou: {type(e).__name__}: {e}", flush=True)
 

@@ -198,6 +198,7 @@ seria uma segunda cópia da regra fiscal, e ela divergiria da oficial na primeir
 - [x] Primeira nota aceita pela Sefin: produção restrita em 18/11 e **produção (valor fiscal) em 19/11**, com cancelamento
 - [ ] Simples Nacional (motor 0.0.6 da Receita: já compila e sobe com a mesma base)
 - [x] **NF-e de produto (modelo 55) para qualquer empresa do Simples e MEI**, nas 27 UFs, com DANFE (20/11; homologação provada na SVRS)
+- [x] **NFC-e (modelo 65)** nas 27 UFs: QR-Code v2 (CSC cifrado no cofre) ou v3 (NT 2025.001), consumidor opcional, DANFE NFC-e, cancelamento e inutilização; rotas em `/conta/empresas/{id}/nfce` (12/2026)
 - [x] NF-e: cancelamento (110111) e carta de correção (110110) pela API, MCP e painel, com XML do evento e webhook `nfe.carta_correcao` (30/11)
 - [x] NF-e: DACCE (PDF da carta de correção), inutilização de numeração com os números pulados por série e regime
   normal (CRT 3: ICMS CST 00/20/40/41/50/60 com FCP, PIS/Cofins por alíquota) (30/11)
