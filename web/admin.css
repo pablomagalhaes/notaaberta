@@ -138,17 +138,26 @@ body.painel.logado .cabeca-aba { display: block; margin: 0 0 22px; }
 .cabeca-aba h1 { margin: 0; font-size: clamp(1.6rem, 2.6vw, 2rem); letter-spacing: -.025em; line-height: 1.15; }
 .cabeca-aba p { margin: 6px 0 0; color: var(--suave); }
 body.painel .faixa { margin: 0 0 20px; }
+.abrir-menu, .marca-topo, .veu { display: none; }
 @media (max-width: 900px) {
   body.painel.logado { padding-left: 0; }
-  body.painel.logado .lateral { position: sticky; inset: auto; top: 0; width: auto; flex-direction: row; align-items: center; gap: 4px;
-    padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }
-  .lateral .marca { padding: 4px 8px; font-size: 0; gap: 0; }
-  .menu, .menu-pe { flex-direction: row; margin: 0; padding: 0; border: 0; }
-  .menu-grupo { display: none; }
-  .menu a { padding: 8px 10px; white-space: nowrap; font-size: .88rem; gap: 8px; }
-  body.painel.logado .topo-painel { position: static; flex-wrap: wrap; }
+  body.painel.logado .lateral { width: min(290px, 84vw); transform: translateX(-100%); transition: transform .2s ease;
+    box-shadow: 0 0 40px rgba(26, 34, 56, .18); visibility: hidden; }
+  body.painel.logado.menu-aberto .lateral { transform: none; visibility: visible; }
+  body.painel.logado.menu-aberto .veu { display: block; position: fixed; inset: 0; z-index: 15; background: rgba(26, 34, 56, .35); }
+  body.painel.logado .topo-painel { flex-wrap: wrap; gap: 10px 12px; padding: 10px 16px; }
+  body.painel.logado .abrir-menu { display: inline-grid; place-items: center; width: 42px; height: 42px; padding: 0; flex: none;
+    background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; }
+  body.painel.logado .abrir-menu:hover { background: var(--marca-claro); box-shadow: none; }
+  body.painel.logado .abrir-menu .ic { stroke: var(--texto); }
+  body.painel.logado .marca-topo { display: inline-flex; margin-right: auto; }
+  .marca-topo::after { content: "Nota Aberta"; }
   .quem #quem { display: none; }
+  .empresa-barra { order: 5; flex: 1 1 100%; }
+  .empresa-barra select { flex: 1; max-width: none; }
+  body.painel.logado .area { padding-top: 20px; }
 }
+@media (prefers-reduced-motion: reduce) { body.painel.logado .lateral { transition: none; } }
 body.painel:not([data-aba="emitir"]) #ambiente { display: none !important; }
 #empresas-cartao > h2 { display: none; }
 .empresa .acoes { align-items: flex-end; }

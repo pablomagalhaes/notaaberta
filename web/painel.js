@@ -383,6 +383,17 @@ $("#ir-cert").onclick = () => {
   f.pfx.focus({ preventScroll: true });
 };
 
+// Menu no celular: a lateral vira gaveta aberta pelo botão da barra de cima.
+function menuCelular(aberto) {
+  document.body.classList.toggle("menu-aberto", aberto);
+  $("#abrir-menu").setAttribute("aria-expanded", String(aberto));
+  $("#abrir-menu").setAttribute("aria-label", aberto ? "Fechar menu" : "Abrir menu");
+}
+$("#abrir-menu").onclick = () => menuCelular(!document.body.classList.contains("menu-aberto"));
+$("#veu").onclick = () => menuCelular(false);
+for (const a of document.querySelectorAll(".lateral a")) a.addEventListener("click", () => menuCelular(false));
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && document.body.classList.contains("menu-aberto")) { menuCelular(false); $("#abrir-menu").focus(); } });
+
 // ---------------------------------------------------------------- abas do painel (o endereço guarda a aba: #notas)
 const ABAS = ["emitir", "notas", "empresas", "integracao", "conta"];
 const TITULOS = {

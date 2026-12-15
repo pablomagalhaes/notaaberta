@@ -10,7 +10,7 @@
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 </head>
 <body class="painel">
-<aside class="lateral">
+<aside class="lateral" id="lateral">
   <a class="marca" href="/">Nota Aberta</a>
   <nav class="menu" aria-label="Painel">
     <p class="menu-grupo">Painel</p>
@@ -26,7 +26,11 @@
     <a href="/sair" id="link-sair" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg><span>Sair</span></a>
   </div>
 </aside>
+<div class="veu" id="veu"></div>
 <header class="topo-painel">
+  <button type="button" class="abrir-menu" id="abrir-menu" aria-label="Abrir menu" aria-expanded="false" aria-controls="lateral">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="marca marca-topo" href="/" aria-label="Nota Aberta"></a>
   <div class="empresa-barra">
     <label for="empresa-atual">Empresa</label>
     <select id="empresa-atual"></select>
