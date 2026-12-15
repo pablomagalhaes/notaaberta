@@ -28,6 +28,9 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/notas", "Lista as NFS-e com status, chave, erros explicados e tributos."),
     ("POST", "/conta/empresas/{empresa_id}/notas/{nota_id}/cancelar", "Cancela a NFS-e (evento 101101): motivo_codigo e motivo."),
     ("GET", "/conta/empresas/{empresa_id}/notas/{nota_id}/pdf", "PDF oficial da NFS-e (DANFSe da Receita)."),
+    ("POST", "/conta/empresas/{empresa_id}/notas/{nota_id}/email", (
+        "Manda o PDF e o XML da NFS-e ao cliente. Corpo opcional {\"para\": \"cliente@exemplo.com\"}; sem ele, vai "
+        "para o e-mail do tomador informado na emissão. A resposta do cliente vai para o e-mail da conta.")),
     ("GET", "/conta/empresas/{empresa_id}/notas/{nota_id}/xml", "XML da NFS-e autorizada pela Sefin (emitida ou cancelada)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/cadastro", "Cadastro da empresa para NF-e de produto (IE, endereço)."),
     ("PUT", "/conta/empresas/{empresa_id}/nfe/cadastro", "Grava o cadastro de NF-e."),
@@ -35,6 +38,9 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/nfe", "Lista as NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/xml", "XML autorizado da NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/pdf", "DANFE em PDF."),
+    ("POST", "/conta/empresas/{empresa_id}/nfe/{nota_id}/email", (
+        "Manda o DANFE e o XML da NF-e ao cliente. Corpo opcional {\"para\": \"...\"}; sem ele, vai para o e-mail do "
+        "destinatário. Mesma rota em /nfce.")),
     ("POST", "/conta/empresas/{empresa_id}/nfe/{nota_id}/cancelar", ("Cancela a NF-e (evento 110111): `motivo` de 15 a 255 "
                                                                        "caracteres. Prazo da SEFAZ: 24 horas na regra geral.")),
     ("POST", "/conta/empresas/{empresa_id}/nfe/{nota_id}/carta-correcao", (

@@ -213,7 +213,9 @@ def montar(*, producao: bool, prestador: Prestador, serie: str, numero: int, emi
         raise DpsInvalida("regime especial de tributação fora do leiaute (0 a 6 ou 9)")
     if prestador.inscricao_municipal and not re.fullmatch(r"[A-Za-z0-9]{1,15}", prestador.inscricao_municipal):
         raise DpsInvalida("inscrição municipal tem de 1 a 15 letras ou dígitos")
-    desc = descricao.strip()[:2000]
+    # Várias linhas valem (xDescServ é TSStringComQuebraDeLinha): só normaliza o fim de linha e tira espaço sobrando.
+    linhas = descricao.replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
+    desc = "\n".join(l.rstrip() for l in linhas)[:2000].rstrip()
     cserv = ([_el("cTribNac", codigo_servico), _el("xDescServ", desc), _opt("cNBS", nbs)] if producao
              else [_el("cTribNac", codigo_servico), _opt("cNBS", nbs), _el("xDescServ", desc)])
     tot = (_el("totTrib", [_el("pTotTribSN", prestador.aliquota_simples or "0")]) if me_epp

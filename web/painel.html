@@ -108,8 +108,9 @@
           </div>
         </details>
         <h3 class="largo3 etapa">O serviço</h3>
-        <label class="largo3">O que foi feito <input name="descricao" maxlength="2000" required placeholder="ex.: Lavagem completa do veículo placa ABC1D23">
-          <small class="dica dica-campo">Aparece na nota como a descrição do serviço.</small></label>
+        <label class="largo3">Descrição do serviço <textarea name="descricao" maxlength="2000" rows="6" required
+          placeholder="Lavagem a seco (ecológica) de veículos automotores&#10;&#10;Contrato: 3434687/2025&#10;Medição: 032291&#10;Pedido: 148271&#10;Forma de pagamento: crédito em conta"></textarea>
+          <small class="dica dica-campo">Sai no quadro "Descrição do Serviço" do PDF, com as linhas do jeito que você digitar: contrato, medição, pedido, forma de pagamento… Até 2.000 caracteres. <span id="desc-conta"></span></small></label>
         <label>Valor (R$) <input name="valor" inputmode="decimal" placeholder="1500,00" required></label>
         <label>Data do serviço <input name="competencia" type="date" required>
           <small class="dica dica-campo">A competência: o dia em que o serviço foi prestado.</small></label>

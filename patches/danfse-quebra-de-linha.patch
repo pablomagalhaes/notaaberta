@@ -1,0 +1,171 @@
+diff --git a/internal/renderer/text.go b/internal/renderer/text.go
+index d118d7e..bff2ba9 100644
+--- a/internal/renderer/text.go
++++ b/internal/renderer/text.go
+@@ -11,6 +11,28 @@ import (
+ // --- Auxiliares de medição de texto ---
+ 
+ func (r *Renderer) countLines(text string, width, size float64) int {
++	lines := 0
++	for _, par := range paragrafos(text) {
++		if strings.TrimSpace(par) == "" {
++			lines++
++			continue
++		}
++		lines += r.countLinesParagrafo(par, width, size)
++	}
++	return lines
++}
++
++// paragrafos separa o texto nas quebras de linha que a pessoa digitou (o leiaute aceita: TSStringComQuebraDeLinha),
++// sem linhas em branco no começo e no fim.
++func paragrafos(text string) []string {
++	text = strings.Trim(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), " \n\t")
++	if text == "" {
++		return nil
++	}
++	return strings.Split(text, "\n")
++}
++
++func (r *Renderer) countLinesParagrafo(text string, width, size float64) int {
+ 	lines := 0
+ 	remaining := strings.TrimSpace(text)
+ 	for remaining != "" {
+@@ -20,7 +42,7 @@ func (r *Renderer) countLines(text string, width, size float64) int {
+ 		}
+ 		part := strings.TrimSpace(remaining[:fitBytes])
+ 		if fitBytes < len(remaining) {
+-			if n := strings.LastIndexAny(part, " \n"); n > 0 {
++			if n := strings.LastIndexAny(part, " "); n > 0 {
+ 				part = strings.TrimSpace(part[:n])
+ 			}
+ 		}
+@@ -38,27 +60,43 @@ func (r *Renderer) medirLinhas(text string, width, size float64) int {
+ }
+ 
+ func (r *Renderer) truncateLines(text string, width, size float64, maxLines int) string {
+-	remaining := strings.TrimSpace(text)
+ 	var lines []string
+-	for len(lines) < maxLines && remaining != "" {
+-		fitBytes, _, _ := r.regular.PrefixFit(remaining, size, width)
+-		if fitBytes <= 0 {
++	cortou := false
++	pars := paragrafos(text)
++	for i, par := range pars {
++		if len(lines) >= maxLines {
++			cortou = true
+ 			break
+ 		}
+-		part := strings.TrimSpace(remaining[:fitBytes])
+-		if fitBytes < len(remaining) {
+-			if n := strings.LastIndexAny(part, " \n"); n > 0 {
+-				part = strings.TrimSpace(part[:n])
++		remaining := strings.TrimSpace(par)
++		if remaining == "" {
++			lines = append(lines, " ")
++			continue
++		}
++		for len(lines) < maxLines && remaining != "" {
++			fitBytes, _, _ := r.regular.PrefixFit(remaining, size, width)
++			if fitBytes <= 0 {
++				break
++			}
++			part := strings.TrimSpace(remaining[:fitBytes])
++			if fitBytes < len(remaining) {
++				if n := strings.LastIndexAny(part, " "); n > 0 {
++					part = strings.TrimSpace(part[:n])
++				}
+ 			}
++			if part == "" {
++				break
++			}
++			lines = append(lines, part)
++			remaining = strings.TrimSpace(remaining[len(part):])
+ 		}
+-		if part == "" {
++		if remaining != "" || (len(lines) >= maxLines && i < len(pars)-1) {
++			cortou = true
+ 			break
+ 		}
+-		lines = append(lines, part)
+-		remaining = strings.TrimSpace(remaining[len(part):])
+ 	}
+ 	result := strings.Join(lines, "\n")
+-	if remaining != "" {
++	if cortou {
+ 		result = strings.TrimRight(result, " \n") + "..."
+ 	}
+ 	return result
+@@ -105,17 +143,11 @@ func (r *Renderer) wrapText(page *document.Page, value string, x, top, width, si
+ 		return
+ 	}
+ 	lineHeight := size * 1.2
+-	remaining := strings.TrimSpace(value)
+-	for line := 0; line < maxLines && remaining != ""; line++ {
+-		part, consumed := nextTextLine(remaining, font, size, width)
+-		if part == "" || consumed == 0 {
+-			break
+-		}
+-		if line == maxLines-1 && consumed < len(remaining) {
+-			part = truncateText(part+ellipsis, font, size, width)
++	// Respeita as quebras de linha digitadas (splitText quebra parágrafo por parágrafo).
++	for line, part := range splitText(value, font, size, width, maxLines) {
++		if part != "" {
++			r.textTop(page, part, x, top+lineHeight*float64(line)/cmPt, size, font)
+ 		}
+-		r.textTop(page, part, x, top+lineHeight*float64(line)/cmPt, size, font)
+-		remaining = strings.TrimSpace(remaining[consumed:])
+ 	}
+ }
+ 
+@@ -249,6 +281,27 @@ func truncateText(text string, font *foliofont.Standard, size, maxWidth float64)
+ // quebra no último espaço antes do transbordamento. maxLines limita a saída;
+ // se excedido, a última linha recebe "..." anexado.
+ func splitText(text string, font *foliofont.Standard, size, width float64, maxLines int) []string {
++	if maxLines <= 0 {
++		return nil
++	}
++	pars := paragrafos(text)
++	linhas := make([]string, 0, maxLines)
++	for i, par := range pars {
++		if len(linhas) >= maxLines {
++			ultima := linhas[len(linhas)-1]
++			linhas[len(linhas)-1] = truncateText(ultima+" "+strings.Join(pars[i:], " "), font, size, width)
++			break
++		}
++		if strings.TrimSpace(par) == "" {
++			linhas = append(linhas, "")
++			continue
++		}
++		linhas = append(linhas, splitTextParagrafo(par, font, size, width, maxLines-len(linhas))...)
++	}
++	return linhas
++}
++
++func splitTextParagrafo(text string, font *foliofont.Standard, size, width float64, maxLines int) []string {
+ 	if maxLines <= 0 {
+ 		return nil
+ 	}
+@@ -306,6 +359,22 @@ func splitTextRaw(text string, font *foliofont.Standard, width, size float64) ([
+ 	if width <= 0 {
+ 		return nil, nil
+ 	}
++	var todas []string
++	for _, par := range paragrafos(text) {
++		if strings.TrimSpace(par) == "" {
++			todas = append(todas, "")
++			continue
++		}
++		l, err := splitTextRawParagrafo(par, font, width, size)
++		if err != nil {
++			return nil, err
++		}
++		todas = append(todas, l...)
++	}
++	return todas, nil
++}
++
++func splitTextRawParagrafo(text string, font *foliofont.Standard, width, size float64) ([]string, error) {
+ 	linhas := make([]string, 0)
+ 	remaining := strings.TrimSpace(text)
+ 	for remaining != "" {

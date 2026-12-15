@@ -259,3 +259,12 @@ def test_versao_da_dps_1_02_na_producao_restrita_e_1_01_na_producao():
     assert lxml.fromstring(xml.encode()).get("versao") == "1.02"
     _, xml = _montar(producao=True)
     assert lxml.fromstring(xml.encode()).get("versao") == "1.01"
+
+
+
+def test_descricao_com_varias_linhas_vai_inteira_e_sem_cr():
+    """xDescServ aceita quebra de linha (TSStringComQuebraDeLinha): contrato, medição e pedido em linhas próprias.
+    O \\r do navegador sai (viraria &#13; no XML assinado) e espaço no fim de linha também."""
+    _, xml = _montar(descricao="Lavagem a seco  \r\n\r\nContrato: 3434687/2025\r\nPedido: 148271 \n")
+    texto = lxml.fromstring(xml.encode() if isinstance(xml, str) else xml).find(".//{*}xDescServ").text
+    assert texto == "Lavagem a seco\n\nContrato: 3434687/2025\nPedido: 148271"

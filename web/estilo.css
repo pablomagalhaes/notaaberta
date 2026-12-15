@@ -27,9 +27,9 @@ code, pre { font-family: var(--mono); }
 h2 { margin: 0 0 12px; font-size: 1.2rem; }
 h3 { margin: 0 0 10px; font-size: 1.05rem; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; color: var(--suave); min-width: 0; }
-input, select { font: inherit; color: var(--texto); background: var(--cartao); border: 1px solid var(--borda);
+input, select, textarea { font: inherit; color: var(--texto); background: var(--cartao); border: 1px solid var(--borda);
   border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
-input:focus, select:focus, button:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 .grade3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .grade4 { display: grid; grid-template-columns: 1fr 2fr 1.3fr; gap: 12px; }
 .largo { grid-column: span 2; }
@@ -163,8 +163,8 @@ h2 { font-size: 1.35rem; letter-spacing: -.02em; margin-bottom: 16px; }
 .marca::before { content: ""; width: 26px; height: 26px; border-radius: 7px; background: url(icone.svg) center / cover; flex: none; }
 .nav-links a { color: var(--suave); text-decoration: none; }
 .nav-links a:hover { color: var(--texto); }
-input, select { border-radius: 10px; padding: 11px 12px; transition: border-color .15s ease, box-shadow .15s ease; }
-input:focus, select:focus { outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 18%, transparent); }
+input, select, textarea { border-radius: 10px; padding: 11px 12px; transition: border-color .15s ease, box-shadow .15s ease; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 18%, transparent); }
 button, .botao, a.botao { border-radius: 10px; padding: 11px 20px; font-weight: 600; background: var(--marca); color: var(--marca-texto);
   border: 1px solid var(--marca); transition: background-color .15s ease, box-shadow .15s ease; }
 button:hover:not(:disabled), .botao:hover { background: var(--marca-escura); border-color: var(--marca-escura); box-shadow: 0 4px 14px rgba(37, 71, 184, .22); }
@@ -189,3 +189,4 @@ th, td { padding: 12px 8px; }
 .erro-nota strong { display: block; font-weight: 600; }
 .erro-nota span { display: block; margin-top: 4px; font-size: .9rem; }
 .erro-nota small { display: block; margin-top: 4px; opacity: .7; font-size: .78rem; }
+textarea { resize: vertical; min-height: 120px; line-height: 1.5; }

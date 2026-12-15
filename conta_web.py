@@ -19,6 +19,7 @@ import urllib.parse
 from http.cookies import CookieError, SimpleCookie
 
 import cofre
+import email_nota
 import oauth
 import planos as planos_mod
 import contas as contas_mod
@@ -45,7 +46,8 @@ def rota_de_uso(metodo: str, caminho: str) -> str:
     if r[0] == "notas":
         if len(r) == 1:
             return "nfse.emitir" if metodo == "POST" else "nfse.listar"
-        return {"conferir": "nfse.conferir", "cancelar": "nfse.cancelar", "pdf": "nfse.pdf"}.get(r[-1], "nfse.outro")
+        return {"conferir": "nfse.conferir", "cancelar": "nfse.cancelar", "pdf": "nfse.pdf", "xml": "nfse.xml",
+                "email": "nfse.email"}.get(r[-1], "nfse.outro")
     if r[0] in ("nfe", "nfce"):
         if len(r) == 1:
             return f"{r[0]}.emitir" if metodo == "POST" else f"{r[0]}.listar"
@@ -170,6 +172,7 @@ class Conta:
         self.webhooks = webhooks or Webhooks(contas, env=self.env)
         self.limite_login = Limite(10, 60)  # por IP: 10 tentativas de senha por minuto
         self.limite_cadastro = Limite(5, 3600)  # por IP: 5 contas novas por hora
+        self.limite_email = Limite(40, 3600)  # por conta: 40 e-mails de nota por hora (o painel não vira disparador)
         self._ctx = threading.local()
 
     # ---------------------------------------------------------------- portas
@@ -306,7 +309,7 @@ class Conta:
             plano = self.planos.do_email(u["email"])
             return Resultado(200, {"usuario": u, "plano": plano, "empresas": self.c.empresas(u["id"]),
                                    "chaves": self.c.chaves(u["id"]), "producao": self.emissor.producao,
-                                   "login_google": oauth.configurado("google")})
+                                   "login_google": oauth.configurado("google"), "email_ativo": email_nota.configurado(self.env)})
         if partes == ["senha"] and m == "POST":
             d = self._json(corpo)
             self.c.trocar_senha(u["id"], str(d.get("atual", "")), str(d.get("nova", "")))
@@ -396,11 +399,58 @@ class Conta:
             if not linha or not linha[0]:
                 raise Erro(404, "nota_sem_xml", "nota não emitida ou sem o XML da NFS-e")
             return Resultado(200, bruto=linha[0].encode(), tipo="application/xml", arquivo=f"{linha[1] or resto[1]}-nfse.xml")
+        if len(resto) == 3 and resto[0] == "notas" and resto[2] == "email" and m == "POST":
+            self._email_ligado()
+            emp = self.c.empresa(u["id"], eid)
+            linha = self.c.bd.execute("select id from notas where id = ? and empresa_id = ? and status = 'emitida'",
+                                      (resto[1], eid)).fetchone()
+            if not linha:
+                raise Erro(404, "nota_nao_emitida", "só nota emitida vai por e-mail")
+            n = self.emissor.nota_por_id(linha[0])
+            if not n["nfse_xml"]:
+                raise Erro(404, "nota_sem_xml", "nota sem o XML da NFS-e")
+            pub = self.emissor.publica(n)
+            para = str(self._json(corpo).get("para") or (n["pedido"].get("tomador") or {}).get("email") or "")
+            numero = pub["numero_nfse"] or str(n["numero"])
+            nome = f"nfse-{n['chave'] or n['id']}"
+            return self._mandar_email(u, emp, para, f"NFS-e nº {numero}", pub["valor"], pub["tomador"], n["producao"],
+                                      [(nome + ".pdf", danfse(n["nfse_xml"], self.env), "application/pdf"),
+                                       (nome + ".xml", n["nfse_xml"].encode(), "application/xml")])
         if resto and resto[0] == "nfe":
             return self._nfe(m, u, eid, resto[1:], corpo)
         if resto and resto[0] == "nfce":
             return self._nfe(m, u, eid, resto[1:], corpo, nfce=True)
         raise Erro(404, "rota_inexistente", "rota da empresa não existe")
+
+    def _email_ligado(self) -> None:
+        if not email_nota.configurado(self.env):
+            raise Erro(503, "email_desligado", "o envio de e-mail não está configurado neste servidor")
+
+    def _mandar_email(self, u: dict, emp: dict, para: str, titulo: str, valor, cliente: str, producao,
+                      anexos: list[tuple[str, bytes, str]]) -> Resultado:
+        """Manda a nota (PDF e XML) para o cliente. Remetente: nome da empresa com o endereço do sistema; resposta
+        vai para o e-mail de quem emitiu."""
+        self._email_ligado()
+        if not para:
+            raise Erro(422, "email_faltando", "informe o e-mail do cliente")
+        para = email_nota.validar(para)
+        if not self.limite_email.aceita(u["id"]):
+            raise Erro(429, "muitos_emails", "muitos e-mails nesta hora; espere um pouco")
+        try:
+            valor_txt = f"R$ {float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        except (TypeError, ValueError):
+            valor_txt = ""
+        teste = "" if producao else " (TESTE, sem valor fiscal)"
+        assunto = f"{titulo}{teste} · {emp['razao']}"
+        texto = (f"Olá{', ' + cliente if cliente else ''},\n\n"
+                 f"Segue a {titulo}{teste} emitida por {emp['razao']} (CNPJ {emp['cnpj']})"
+                 f"{', no valor de ' + valor_txt if valor_txt else ''}.\n\n"
+                 "O PDF e o XML estão em anexo. Para falar com a empresa, é só responder este e-mail.\n\n"
+                 "Enviado pela Nota Aberta · notaaberta.com.br\n")
+        msg = email_nota.montar(de=email_nota.remetente(self.env, emp["razao"]), para=para, responder_para=u.get("email", ""),
+                                assunto=assunto, texto=texto, anexos=anexos)
+        email_nota.enviar(self.env, msg)
+        return Resultado(200, {"enviado": True, "para": para})
 
     def _nfe(self, m: str, u: dict, eid: str, resto: list[str], corpo: bytes, *, nfce: bool = False) -> Resultado:
         """NF-e de produto: /conta/empresas/<eid>/nfe[/cadastro | /<nota>/xml | /<nota>/pdf]. A NFC-e (modelo 65)
@@ -448,6 +498,19 @@ class Conta:
                 raise Erro(404, "sem_pdf", "só a carta de correção tem PDF (DACCE); o cancelamento é só o XML")
             return Resultado(200, bruto=dacce(xml, e.emitente_impressao(u["id"], eid)), tipo="application/pdf",
                              arquivo=nome + ".pdf")
+        if len(resto) == 2 and resto[1] == "email" and m == "POST":
+            self._email_ligado()
+            emp = self.c.empresa(u["id"], eid)
+            chave, xml = e.xml(u["id"], eid, resto[0])
+            n = e.publica(e.nota_por_id(resto[0]))
+            if n["status"] != "emitida":
+                raise Erro(404, "nota_nao_emitida", "só nota emitida vai por e-mail")
+            para = str(self._json(corpo).get("para") or (n["pedido"].get("destinatario") or {}).get("email") or "")
+            tipo = "nfce" if nfce else "nfe"
+            pdf = danfce(xml) if nfce else danfe(xml)
+            return self._mandar_email(u, emp, para, f"{'NFC-e' if nfce else 'NF-e'} nº {n['numero']}", n["valor"],
+                                      n["destinatario"], n["producao"],
+                                      [(f"{chave}-{tipo}.pdf", pdf, "application/pdf"), (f"{chave}-{tipo}.xml", xml.encode(), "application/xml")])
         if len(resto) == 2 and resto[1] in ("xml", "pdf") and m == "GET":
             chave, xml = e.xml(u["id"], eid, resto[0])
             if resto[1] == "xml":

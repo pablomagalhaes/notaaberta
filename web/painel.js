@@ -86,13 +86,31 @@ async function notas(eid) {
   const { notas: lista } = await api("GET", `/conta/empresas/${eid}/notas`);
   $("#notas").innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Tomador</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((n) => `<tr><td>${esc(n.criada.slice(0, 16).replace("T", " "))}</td><td>${esc(n.tomador || "—")}</td><td class="num">${brl(n.valor)}</td>
-      <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS[n.status] || n.status)}${n.numero_nfse ? ` nº ${esc(n.numero_nfse)}` : ""}${n.status === "emitida" ? ` · <a href="/conta/empresas/${esc(eid)}/notas/${esc(n.id)}/pdf" target="_blank" rel="noopener">PDF</a> · <button type="button" class="secundario mini cancelar-nota" data-n="${esc(n.id)}" data-num="${esc(n.numero_nfse || "")}">Cancelar</button>` : ""}${["emitida", "recusada", "cancelada"].includes(n.status) ? ` · <button type="button" class="secundario mini repetir-nota" data-n="${esc(n.id)}">Repetir</button>` : ""}${errosHtml(n)}${tributosHtml(n)}</td></tr>`).join("")}
+      <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS[n.status] || n.status)}${n.numero_nfse ? ` nº ${esc(n.numero_nfse)}` : ""}${n.status === "emitida" ? ` · <a href="/conta/empresas/${esc(eid)}/notas/${esc(n.id)}/pdf" target="_blank" rel="noopener">PDF</a> · ${EU?.email_ativo ? `<button type="button" class="secundario mini email-nota" data-n="${esc(n.id)}">Enviar por e-mail</button> ` : ""}<button type="button" class="secundario mini cancelar-nota" data-n="${esc(n.id)}" data-num="${esc(n.numero_nfse || "")}">Cancelar</button>` : ""}${["emitida", "recusada", "cancelada"].includes(n.status) ? ` · <button type="button" class="secundario mini repetir-nota" data-n="${esc(n.id)}">Repetir</button>` : ""}${errosHtml(n)}${tributosHtml(n)}</td></tr>`).join("")}
     </tbody></table>` : '<p class="dica">Nenhuma nota ainda.</p>';
   document.querySelectorAll("#notas .cancelar-nota").forEach((b) => { b.onclick = () => cancelar(eid, b.dataset.n, b.dataset.num); });
   document.querySelectorAll("#notas .repetir-nota").forEach((b) => { b.onclick = () => repetir(lista.find((x) => x.id === b.dataset.n)); });
+  document.querySelectorAll("#notas .email-nota").forEach((b) => { b.onclick = () => {
+    const n = lista.find((x) => x.id === b.dataset.n);
+    enviarEmail(b, `/conta/empresas/${eid}/notas/${n.id}/email`, ((n.servico || {}).tomador || {}).email, `NFS-e nº ${n.numero_nfse || n.numero}`);
+  }; });
   const vistos = new Map();
   for (const n of lista) { const sv = n.servico || {}; if (sv.codigo_servico && !vistos.has(sv.codigo_servico)) vistos.set(sv.codigo_servico, sv.descricao || ""); }
   $("#codigos-usados").innerHTML = [...vistos].map(([c, d]) => `<option value="${esc(c)}">${esc(d.slice(0, 60))}</option>`).join("");
+}
+
+// Envia PDF e XML da nota ao cliente. O e-mail do formulário vem sugerido; dá para trocar ou reenviar.
+async function enviarEmail(botao, rota, sugerido, titulo) {
+  const para = prompt(`Enviar a ${titulo} (PDF e XML) para qual e-mail?`, sugerido || "");
+  if (para === null) return;
+  if (!para.trim()) { alert("Informe o e-mail do cliente."); return; }
+  const texto = botao.textContent;
+  botao.disabled = true; botao.textContent = "Enviando…";
+  try {
+    const r = await api("POST", rota, { para: para.trim() });
+    botao.textContent = "Enviado ✓"; botao.title = `Enviado para ${r.para}`;
+    setTimeout(() => { botao.textContent = texto; botao.disabled = false; }, 4000);
+  } catch (err) { alert(`Não enviou: ${err.message}`); botao.textContent = texto; botao.disabled = false; }
 }
 
 // O que a Sefin calculou na nota (não o que pedimos): CBS e IBS da Reforma, retenções e líquido.
@@ -518,6 +536,11 @@ function ibscbsDoForm(f) {
   for (const k of ["iss_retido", "pis_cofins_retidos"]) f[k].addEventListener("change", () => totalRetido(f));
 }
 $("#f-emitir").cep.addEventListener("blur", () => buscarCep($("#f-emitir")));
+// Contador da descrição: o PDF mostra até uns 1.300 caracteres; a nota guarda até 2.000.
+{
+  const d = $("#f-emitir").descricao, conta = () => { const n = d.value.length; $("#desc-conta").textContent = n ? `${n}/2000` : ""; };
+  d.addEventListener("input", conta);
+}
 // Competência começa em hoje (horário de Brasília pelo relógio da pessoa) e fica aberta: serviço de outubro emitido em novembro.
 $("#f-emitir").competencia.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
@@ -692,11 +715,15 @@ async function notasNfe(eid) {
         ${(n.eventos || []).filter((e) => e.tem_xml).map((e) => e.tipo === "cancelamento"
           ? ` · <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">XML do cancelamento</a>`
           : ` · Carta ${esc(e.sequencia)}: <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/pdf" target="_blank" rel="noopener">PDF</a> / <a href="${base}/${esc(n.id)}/eventos/${esc(e.id)}/xml">XML</a>`).join("")}
-        ${n.status === "emitida" ? `<span class="acoes-nota"><button type="button" class="secundario mini" data-cce="${esc(n.id)}" data-num="${esc(n.numero)}">Carta de correção</button>
+        ${n.status === "emitida" ? `<span class="acoes-nota">${EU?.email_ativo ? `<button type="button" class="secundario mini" data-email-nfe="${esc(n.id)}">Enviar por e-mail</button> ` : ""}<button type="button" class="secundario mini" data-cce="${esc(n.id)}" data-num="${esc(n.numero)}">Carta de correção</button>
           <button type="button" class="secundario mini" data-canc-nfe="${esc(n.id)}" data-num="${esc(n.numero)}">Cancelar</button></span>` : ""}${errosHtml(n)}</td></tr>`).join("")}
     </tbody></table>` : '<p class="dica">Nenhuma NF-e ainda.</p>';
   document.querySelectorAll("#nfe-notas [data-canc-nfe]").forEach((b) => { b.onclick = () => cancelarNfe(eid, b.dataset.cancNfe, b.dataset.num); });
   document.querySelectorAll("#nfe-notas [data-cce]").forEach((b) => { b.onclick = () => cartaCorrecao(eid, b.dataset.cce, b.dataset.num); });
+  document.querySelectorAll("#nfe-notas [data-email-nfe]").forEach((b) => { b.onclick = () => {
+    const n = lista.find((x) => x.id === b.dataset.emailNfe);
+    enviarEmail(b, `/conta/empresas/${eid}/nfe/${n.id}/email`, ((n.pedido || {}).destinatario || {}).email, `NF-e nº ${n.numero}`);
+  }; });
 }
 
 // Cancelamento (evento 110111) e carta de correção (110110). O servidor guarda o evento assinado antes de enviar:

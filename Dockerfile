@@ -37,9 +37,13 @@ FROM golang:1.27.1@sha256:162be5298a40ed317005c8339c6de4d10d3eef336d66dc8e9259b0
 ARG DANFSE_REPO=https://github.com/ReceitaFederal/calculadora-rtc-gerador-danfse.git
 ARG DANFSE_COMMIT=8d79e6b2f7fad6375340afcb51c85ed370c64a14
 WORKDIR /src
+# Patch nosso (patches/): a "Descrição do Serviço" respeita as quebras de linha digitadas, que o leiaute nacional
+# aceita (TSStringComQuebraDeLinha) e o gerador juntava numa linha só. Não muda XML nem valores, só o desenho do PDF.
+COPY patches/danfse-quebra-de-linha.patch /tmp/
 RUN git init -q . && git remote add origin "$DANFSE_REPO" \
  && git fetch -q --depth 1 origin "$DANFSE_COMMIT" && git checkout -q FETCH_HEAD \
  && test "$(git rev-parse HEAD)" = "$DANFSE_COMMIT" \
+ && git apply /tmp/danfse-quebra-de-linha.patch \
  && CGO_ENABLED=0 go build -o /src/danfse-service ./cmd/danfse
 
 FROM eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99
