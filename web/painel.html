@@ -9,13 +9,35 @@
 <link rel="stylesheet" href="admin.css">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 </head>
-<body>
-<header class="barra">
-  <div class="caixa nav"><a class="marca" href="/">Nota Aberta</a>
-    <span class="nav-links"><span id="quem"></span><a href="/calculadora.html">Calculadora</a><a href="/sair" id="link-sair" hidden>Sair</a></span></div>
+<body class="painel">
+<aside class="lateral">
+  <a class="marca" href="/">Nota Aberta</a>
+  <nav class="menu" aria-label="Painel">
+    <p class="menu-grupo">Painel</p>
+    <a href="#emitir" data-ir="emitir"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 11v6M9 14h6"/></svg><span>Emitir nota</span></a>
+    <a href="#notas" data-ir="notas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Notas emitidas</span></a>
+    <a href="#empresas" data-ir="empresas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-2v18M12 7l8 2v12M4 21h16M8 8h0M8 12h0M8 16h0M16 12h0M16 16h0"/></svg><span>Empresas</span></a>
+    <p class="menu-grupo">Ferramentas</p>
+    <a href="/calculadora.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h0M12 11h0M16 11h0M8 15h0M12 15h0M16 15h0M8 18h4"/></svg><span>Calculadora</span></a>
+    <a href="#integracao" data-ir="integracao"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/></svg><span>Integração (API)</span></a>
+  </nav>
+  <div class="menu menu-pe">
+    <a href="#conta" data-ir="conta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Minha conta</span></a>
+    <a href="/sair" id="link-sair" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg><span>Sair</span></a>
+  </div>
+</aside>
+<header class="topo-painel">
+  <div class="empresa-barra">
+    <label for="empresa-atual">Empresa</label>
+    <select id="empresa-atual"></select>
+    <a href="#empresas" class="ir-empresas">Gerenciar</a>
+  </div>
+  <div class="quem"><span class="avatar" id="avatar" aria-hidden="true"></span><span id="quem"></span></div>
 </header>
-<main class="caixa">
+<main class="area">
+  <div class="cabeca-aba" id="cabeca-aba"><h1 id="titulo-aba">Emitir nota</h1><p id="sub-aba"></p></div>
   <p id="ambiente" class="faixa" hidden></p>
+  <a class="marca marca-fora" href="/">Nota Aberta</a>
   <section id="fora" class="cartao entrar-caixa" hidden>
     <div class="abas" role="tablist">
       <button type="button" role="tab" class="aba ativa" data-aba="entrar" aria-selected="true">Entrar</button>
@@ -34,19 +56,6 @@
   </section>
 
   <div id="dentro" hidden>
-    <nav class="abas abas-painel" aria-label="Seções do painel">
-      <a class="aba" href="#emitir" data-ir="emitir">Emitir nota</a>
-      <a class="aba" href="#notas" data-ir="notas">Notas emitidas</a>
-      <a class="aba" href="#empresas" data-ir="empresas">Empresas</a>
-      <a class="aba" href="#integracao" data-ir="integracao">Integração (API)</a>
-      <a class="aba" href="#conta" data-ir="conta">Minha conta</a>
-    </nav>
-
-    <div class="empresa-barra" data-aba="emitir notas">
-      <label>Empresa <select id="empresa-atual" aria-describedby="empresa-barra-dica"></select></label>
-      <p class="dica" id="empresa-barra-dica">O CNPJ que emite as notas. <a href="#empresas" class="ir-empresas">Cadastrar ou gerenciar empresas</a></p>
-    </div>
-
     <section class="cartao" id="plano" data-aba="conta"></section>
 
     <section class="cartao" id="passos" data-aba="emitir empresas" hidden>
@@ -244,16 +253,11 @@
       </details>
     </section>
 
-    <section class="cartao" data-aba="integracao">
-      <h2>Integração com o seu sistema</h2>
-      <p class="dica">Esta parte é para quem vai ligar um sistema próprio (ERP, loja virtual, agente de IA) para emitir sozinho.
-        Se você emite pela tela, pode ignorar. Como fazer: <a href="/docs">documentação da API</a>.</p>
-    </section>
 
     <section class="cartao" data-aba="integracao">
       <h2>Chaves de API e MCP</h2>
       <p class="dica">Para o seu sistema ou agente emitir por você. Uma chave "só desta empresa" serve para dar a cada loja
-        do seu sistema a própria chave. A chave aparece uma vez só.</p>
+        do seu sistema a própria chave. A chave aparece uma vez só. Como usar: <a href="/docs">documentação da API</a>.</p>
       <div id="chaves"></div>
       <form id="f-chave" class="acoes">
         <input name="nome" placeholder="nome da chave (ex.: meu ERP, Loja Centro)" maxlength="60">

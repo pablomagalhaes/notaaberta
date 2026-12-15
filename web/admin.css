@@ -83,15 +83,6 @@ fieldset.pilha { border: 1px solid var(--borda); border-radius: var(--raio); pad
 /* Painel do cliente: abas, empresa da tela, tipo de nota, etapas do formulário */
 .fora-da-aba { display: none !important; }
 .escondido { display: none !important; }
-.abas-painel { margin: 0 0 18px; padding-top: 6px;
-  overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
-.abas-painel .aba { text-decoration: none; padding: 12px 14px; font-weight: 550; }
-.abas-painel .aba:hover { color: var(--texto); }
-.empresa-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; margin: 0 0 18px; }
-.empresa-barra label { flex: 1 1 320px; max-width: 520px; color: var(--texto); font-weight: 600; }
-.empresa-barra select { font-weight: 500; }
-.empresa-barra .dica { margin: 0 0 10px; }
-.empresa-barra.sem-empresa select { border-style: dashed; }
 .tipo-nota { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; }
 .tipo-nota-pergunta { grid-column: 1 / -1; margin: 0; font-weight: 600; }
 .tipo-nota-opcao { flex-direction: row; align-items: flex-start; gap: 12px; padding: 16px 18px; border: 1px solid var(--borda);
@@ -107,3 +98,62 @@ h3.etapa { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--bord
 #dentro.sem-certificado .tipo-nota, #dentro.sem-certificado [data-tipo] { display: none; }
 #f-emitir h3.etapa:first-of-type, #f-nfe h3.etapa:first-of-type { margin-top: 6px; }
 .sub-empresa { margin: 16px 0 4px; font-size: .9rem; color: var(--texto); }
+
+/* ---- Painel do cliente: menu lateral, barra de cima com a empresa, título da seção (15/12/2026) ---- */
+body.painel { --lateral: 248px; }
+body.painel .lateral, body.painel .topo-painel, body.painel .cabeca-aba { display: none; }
+body.painel.logado .marca-fora { display: none; }
+body.painel:not(.logado) .marca-fora { display: flex; justify-content: center; margin: 48px 0 0; font-size: 1.3rem; }
+body.painel:not(.logado) .area { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+body.painel.logado { padding-left: var(--lateral); }
+body.painel.logado .lateral { display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; width: var(--lateral);
+  background: var(--cartao); border-right: 1px solid var(--borda); padding: 20px 14px; z-index: 20; overflow-y: auto; }
+.lateral .marca { padding: 4px 10px 22px; font-size: 1.15rem; }
+.menu { display: flex; flex-direction: column; gap: 2px; }
+.menu-grupo { margin: 18px 10px 6px; font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+.menu-grupo:first-child { margin-top: 0; }
+.menu a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: var(--texto);
+  text-decoration: none; font-weight: 500; font-size: .95rem; }
+.menu a:hover { background: var(--fundo); }
+.menu a.ativa { background: var(--marca-claro); color: var(--marca-escura); font-weight: 600; }
+.menu a.ativa .ic { stroke: var(--marca); }
+.menu a:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--suave); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu-pe { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--borda); }
+body.so-senha .menu:not(.menu-pe), body.so-senha .menu-pe a[data-ir], body.so-senha .empresa-barra { display: none; }
+body.painel.logado .topo-painel { display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 10;
+  padding: 12px clamp(16px, 3vw, 40px); background: color-mix(in srgb, var(--cartao) 90%, transparent); border-bottom: 1px solid var(--borda);
+  backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); }
+.empresa-barra { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.empresa-barra label { flex-direction: row; font-size: .82rem; color: var(--suave); }
+.empresa-barra select { width: auto; max-width: min(460px, 100%); min-width: 0; padding: 8px 34px 8px 12px; font-weight: 600; border-radius: 10px; }
+.empresa-barra a { font-size: .85rem; white-space: nowrap; text-decoration: none; }
+.empresa-barra.sem-empresa select { border-style: dashed; color: var(--suave); }
+.quem { display: flex; align-items: center; gap: 10px; font-size: .9rem; font-weight: 600; min-width: 0; }
+.quem #quem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--marca-claro); color: var(--marca-escura); font-size: .8rem; font-weight: 700; letter-spacing: .02em; }
+body.painel.logado .area { max-width: 1040px; padding: 28px clamp(16px, 3vw, 40px) 64px; }
+body.painel.logado .cabeca-aba { display: block; margin: 0 0 22px; }
+.cabeca-aba h1 { margin: 0; font-size: clamp(1.6rem, 2.6vw, 2rem); letter-spacing: -.025em; line-height: 1.15; }
+.cabeca-aba p { margin: 6px 0 0; color: var(--suave); }
+body.painel .faixa { margin: 0 0 20px; }
+@media (max-width: 900px) {
+  body.painel.logado { padding-left: 0; }
+  body.painel.logado .lateral { position: sticky; inset: auto; top: 0; width: auto; flex-direction: row; align-items: center; gap: 4px;
+    padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }
+  .lateral .marca { padding: 4px 8px; font-size: 0; gap: 0; }
+  .menu, .menu-pe { flex-direction: row; margin: 0; padding: 0; border: 0; }
+  .menu-grupo { display: none; }
+  .menu a { padding: 8px 10px; white-space: nowrap; font-size: .88rem; gap: 8px; }
+  body.painel.logado .topo-painel { position: static; flex-wrap: wrap; }
+  .quem #quem { display: none; }
+}
+body.painel:not([data-aba="emitir"]) #ambiente { display: none !important; }
+#empresas-cartao > h2 { display: none; }
+.empresa .acoes { align-items: flex-end; }
+.empresa .acoes button { white-space: nowrap; }
+@media (max-width: 900px) { .empresa-barra label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.titulo-linha select { width: auto; }
+#f-chave input[name="nome"] { flex: 1 1 260px; width: auto; }
+#f-chave select { width: auto; }

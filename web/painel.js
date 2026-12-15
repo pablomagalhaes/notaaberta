@@ -315,6 +315,7 @@ function webhook(w) {
 async function carregar() {
   try { EU = await api("GET", "/conta/eu"); } catch (e) {
     $("#fora").hidden = false; $("#dentro").hidden = true; $("#quem").textContent = "";
+    document.body.classList.remove("logado");
     $("#link-sair").hidden = true;
     $("#fora-erro").textContent = e.status === 401 ? "" : e.message;
     api("GET", "/conta/planos").then((p) => { $("#google-caixa").hidden = !p.login_google; }).catch(() => {});
@@ -322,12 +323,17 @@ async function carregar() {
   }
   const { planos } = await api("GET", "/conta/planos");
   $("#fora").hidden = true; $("#dentro").hidden = false; $("#link-sair").hidden = false;
-  $("#quem").textContent = EU.usuario.email;
+  document.body.classList.add("logado");
+  $("#quem").textContent = EU.usuario.nome || EU.usuario.email;
+  $("#quem").title = EU.usuario.email;
+  const base = (EU.usuario.nome || EU.usuario.email.split("@")[0]).trim();
+  $("#avatar").textContent = (base.split(/[\s._+-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("") || "?").toUpperCase();
   $("#senha-caixa").hidden = EU.usuario.via !== "senha";
   // Senha temporária (cadastro feito pelo admin ou senha nova): só a troca aparece até o cliente criar a dele.
   // Para antes de carregar empresas e NF-e, que o servidor recusa (403 trocar_senha) enquanto a senha for temporária.
   const temporaria = Boolean(EU.usuario.trocar_senha);
   $("#dentro").classList.toggle("so-senha", temporaria);
+  document.body.classList.toggle("so-senha", temporaria);
   $("#senha-temporaria-aviso").hidden = !temporaria;
   $("#senha-caixa h2").textContent = temporaria ? "Crie a sua senha" : "Trocar senha";
   $("#f-senha button[type=submit]").textContent = temporaria ? "Criar senha" : "Trocar";
@@ -379,18 +385,29 @@ $("#ir-cert").onclick = () => {
 
 // ---------------------------------------------------------------- abas do painel (o endereço guarda a aba: #notas)
 const ABAS = ["emitir", "notas", "empresas", "integracao", "conta"];
+const TITULOS = {
+  emitir: ["Emitir nota", "Nota de serviço ou de produto, de teste ou com valor fiscal."],
+  notas: ["Notas emitidas", "PDF, XML, cancelamento e carta de correção."],
+  empresas: ["Empresas", "Os CNPJs que emitem notas e os certificados de cada um."],
+  integracao: ["Integração (API)", "Para o seu sistema emitir sozinho. Quem usa só a tela pode ignorar."],
+  conta: ["Minha conta", "Plano e senha."],
+};
 let ABA_ESCOLHIDA = ABAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : null;
 function mostrarAba(aba, escolhida = false) {
   if (escolhida) ABA_ESCOLHIDA = aba;
   for (const el of document.querySelectorAll("#dentro > [data-aba]")) el.classList.toggle("fora-da-aba", !el.dataset.aba.split(" ").includes(aba));
-  for (const a of document.querySelectorAll(".abas-painel [data-ir]")) {
+  const [titulo, sub] = TITULOS[aba] || ["", ""];
+  $("#titulo-aba").textContent = titulo; $("#sub-aba").textContent = sub;
+  document.title = `${titulo} · Nota Aberta`;
+  document.body.dataset.aba = aba;
+  for (const a of document.querySelectorAll(".menu [data-ir]")) {
     const ativa = a.dataset.ir === aba;
     a.classList.toggle("ativa", ativa);
     if (ativa) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   if (escolhida && location.hash !== `#${aba}`) history.replaceState(null, "", `#${aba}`);
 }
-for (const a of document.querySelectorAll(".abas-painel [data-ir]")) a.onclick = (ev) => { ev.preventDefault(); mostrarAba(a.dataset.ir, true); scrollTo(0, 0); };
+for (const a of document.querySelectorAll(".menu [data-ir]")) a.onclick = (ev) => { ev.preventDefault(); mostrarAba(a.dataset.ir, true); scrollTo(0, 0); };
 addEventListener("hashchange", () => { const h = location.hash.slice(1); if (ABAS.includes(h)) mostrarAba(h, true); });
 mostrarAba(ABA_ESCOLHIDA || "emitir");
 

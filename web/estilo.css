@@ -1,24 +1,22 @@
+@font-face { font-family: "Schibsted Grotesk"; src: url(schibsted-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Schibsted Grotesk"; src: url(schibsted-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Schibsted Grotesk"; src: url(schibsted-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Schibsted Grotesk"; src: url(schibsted-700.woff2) format("woff2"); font-weight: 700 800; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url(plex-mono-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+/* Identidade de 15/12/2026: azul de caneta da Nota Aberta sobre branco e cinza frio, a mesma da página oficial e do Instagram.
+   Tema claro só: o painel é ferramenta de escritório e a marca é papel e tinta. */
 :root {
-  --fundo: #f7f6f3; --cartao: #ffffff; --texto: #121816; --suave: #5d6763; --borda: #e6e3dd;
-  --marca: #0f6b4f; --marca-texto: #ffffff; --marca-claro: #e3f1eb; --erro: #a4262c; --erro-fundo: #fbeceb;
-  --aviso: #8a5a00; --aviso-fundo: #fdf3dc; --raio: 18px;
+  --fundo: #f4f6fa; --cartao: #ffffff; --texto: #1a2238; --suave: #59647c; --borda: #e1e6ef;
+  --marca: #2547b8; --marca-escura: #1e3a8a; --marca-texto: #ffffff; --marca-claro: #e9eefb;
+  --erro: #b42318; --erro-fundo: #fdecea; --aviso: #8a5a00; --aviso-fundo: #fdf3dc; --raio: 16px;
+  --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --fundo: #121614; --cartao: #1b211e; --texto: #e7ece9; --suave: #a3aea9; --borda: #2e3733;
-    --marca: #4cc08f; --marca-texto: #0b1410; --marca-claro: #1d3329; --erro: #ff8a85; --erro-fundo: #3a1f1f;
-    --aviso: #f2c063; --aviso-fundo: #3a2f17; color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --fundo: #121614; --cartao: #1b211e; --texto: #e7ece9; --suave: #a3aea9; --borda: #2e3733;
-  --marca: #4cc08f; --marca-texto: #0b1410; --marca-claro: #1d3329; --erro: #ff8a85; --erro-fundo: #3a1f1f;
-  --aviso: #f2c063; --aviso-fundo: #3a2f17; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fundo); color: var(--texto);
-  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  font: 16px/1.55 var(--sans); }
+code, pre { font-family: var(--mono); }
 .caixa { max-width: 980px; margin: 0 auto; padding: 0 16px; }
 .topo { background: var(--marca); color: var(--marca-texto); padding: 40px 0 32px; margin-bottom: 24px; }
 .topo h1 { margin: 4px 0 8px; font-size: clamp(1.8rem, 4.5vw, 2.6rem); line-height: 1.15; }
@@ -157,32 +155,32 @@ a.botao.secundario { background: transparent; color: var(--marca); }
    sombra leve no lugar de borda. Fica no fim para valer sobre as regras antigas sem reescrever as telas. */
 body { font-size: 16px; -webkit-font-smoothing: antialiased; }
 h2 { font-size: 1.35rem; letter-spacing: -.02em; margin-bottom: 16px; }
-.cartao { border: 0; box-shadow: 0 1px 2px rgba(16, 24, 22, .05), 0 8px 24px rgba(16, 24, 22, .06); padding: clamp(20px, 3vw, 32px); margin-bottom: 24px; }
+.cartao { border: 0; box-shadow: 0 1px 2px rgba(26, 34, 56, .05), 0 6px 20px rgba(26, 34, 56, .05); border: 1px solid var(--borda); padding: clamp(20px, 3vw, 32px); margin-bottom: 24px; }
 .barra { position: sticky; top: 0; z-index: 10; margin-bottom: 28px; background: color-mix(in srgb, var(--cartao) 86%, transparent);
   backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
 .barra .nav { padding: 16px 0; }
 .marca { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -.01em; }
-.marca::before { content: ""; width: 20px; height: 20px; border-radius: 6px; background: linear-gradient(135deg, #17a073, #0f6b4f); }
+.marca::before { content: ""; width: 26px; height: 26px; border-radius: 7px; background: url(icone.svg) center / cover; flex: none; }
 .nav-links a { color: var(--suave); text-decoration: none; }
 .nav-links a:hover { color: var(--texto); }
 input, select { border-radius: 10px; padding: 11px 12px; transition: border-color .15s ease, box-shadow .15s ease; }
 input:focus, select:focus { outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 18%, transparent); }
-button, .botao, a.botao { border-radius: 999px; padding: 11px 20px; font-weight: 600; background: var(--texto); color: var(--cartao);
-  border: 1px solid var(--texto); transition: transform .15s ease, box-shadow .15s ease; }
-button:hover:not(:disabled), .botao:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(16, 24, 22, .14); }
-button.secundario { background: transparent; color: var(--texto); border-color: var(--borda); }
-button.secundario:hover:not(:disabled) { border-color: var(--texto); box-shadow: none; }
+button, .botao, a.botao { border-radius: 10px; padding: 11px 20px; font-weight: 600; background: var(--marca); color: var(--marca-texto);
+  border: 1px solid var(--marca); transition: background-color .15s ease, box-shadow .15s ease; }
+button:hover:not(:disabled), .botao:hover { background: var(--marca-escura); border-color: var(--marca-escura); box-shadow: 0 4px 14px rgba(37, 71, 184, .22); }
+button.secundario, a.botao.secundario { background: var(--cartao); color: var(--texto); border-color: var(--borda); }
+button.secundario:hover:not(:disabled), a.botao.secundario:hover { background: var(--marca-claro); border-color: var(--marca); color: var(--marca-escura); box-shadow: none; }
 button.mini { padding: 4px 12px; }
-.botao-fiscal { background: var(--erro); border-color: var(--erro); color: #fff; }
+.botao-fiscal, .botao-fiscal:hover:not(:disabled) { background: var(--erro); border-color: var(--erro); color: #fff; }
 .faixa { border-radius: 14px; padding: 14px 18px; font-weight: 550; }
 details > summary { cursor: pointer; font-weight: 600; color: var(--marca); }
 table th { color: var(--suave); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
 th, td { padding: 12px 8px; }
 .etiqueta { border-radius: 999px; padding: 1px 9px; }
 .rtc, .ambiente-escolha { border-radius: 14px; }
-/* Cabeçalho da calculadora: tinta escura no lugar do verde chapado, com o verde só no rótulo. */
-.topo { background: var(--texto); color: var(--cartao); padding: clamp(40px, 7vh, 72px) 0 clamp(32px, 5vh, 56px); }
-.topo .selo { color: #5fd6a2; opacity: 1; letter-spacing: .14em; font-weight: 600; }
+/* Cabeçalho da calculadora: tinta azul-escura, com o azul claro só no rótulo. */
+.topo { background: var(--marca-escura); color: var(--cartao); padding: clamp(40px, 7vh, 72px) 0 clamp(32px, 5vh, 56px); }
+.topo .selo { color: #a9bcf5; opacity: 1; letter-spacing: .14em; font-weight: 600; }
 .topo h1 { letter-spacing: -.03em; font-size: clamp(2rem, 5vw, 3.2rem); }
 /* Erro da nota explicado (21/11): o que aconteceu, o que fazer e, pequeno, o código para o suporte. */
 .erro-nota { margin-top: 8px; display: grid; gap: 6px; }
