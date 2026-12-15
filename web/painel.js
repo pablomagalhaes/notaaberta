@@ -75,7 +75,8 @@ function empresas(eu) {
     caixa.appendChild(el);
   }
   const sel = $("#f-emitir").empresa, atual = sel.value;
-  sel.innerHTML = eu.empresas.map((e) => `<option value="${esc(e.id)}" data-regime="${esc(e.regime)}">${esc(e.razao)}</option>`).join("");
+  sel.innerHTML = eu.empresas.length ? eu.empresas.map((e) => `<option value="${esc(e.id)}" data-regime="${esc(e.regime)}">${esc(e.razao)}</option>`).join("")
+    : '<option value="">Cadastre uma empresa primeiro</option>';
   if (atual) sel.value = atual;
   campoSimples();
   if (sel.value) notas(sel.value);
@@ -89,6 +90,9 @@ async function notas(eid) {
     </tbody></table>` : '<p class="dica">Nenhuma nota ainda.</p>';
   document.querySelectorAll("#notas .cancelar-nota").forEach((b) => { b.onclick = () => cancelar(eid, b.dataset.n, b.dataset.num); });
   document.querySelectorAll("#notas .repetir-nota").forEach((b) => { b.onclick = () => repetir(lista.find((x) => x.id === b.dataset.n)); });
+  const vistos = new Map();
+  for (const n of lista) { const sv = n.servico || {}; if (sv.codigo_servico && !vistos.has(sv.codigo_servico)) vistos.set(sv.codigo_servico, sv.descricao || ""); }
+  $("#codigos-usados").innerHTML = [...vistos].map(([c, d]) => `<option value="${esc(c)}">${esc(d.slice(0, 60))}</option>`).join("");
 }
 
 // O que a Sefin calculou na nota (não o que pedimos): CBS e IBS da Reforma, retenções e líquido.
@@ -108,6 +112,8 @@ function tributosHtml(n) {
 // Contrato recorrente (licitação de prefeitura): mesma nota todo mês, muda só a competência. Preenche o formulário
 // com a nota escolhida e deixa a competência para a pessoa conferir; nada é enviado sem clicar em Emitir.
 function repetir(n) {
+  mostrarAba("emitir", true);
+  document.querySelector('input[name="tipo_nota"][value="servico"]').checked = true; mostrarTipo("servico");
   const f = $("#f-emitir"), s = n.servico || {}, t = s.tomador || {};
   f.codigo_servico.value = s.codigo_servico || ""; f.descricao.value = s.descricao || ""; f.nbs.value = s.nbs || "";
   f.valor.value = Number(n.valor).toFixed(2).replace(".", ",");
@@ -326,7 +332,7 @@ async function carregar() {
   $("#senha-caixa h2").textContent = temporaria ? "Crie a sua senha" : "Trocar senha";
   $("#f-senha button[type=submit]").textContent = temporaria ? "Criar senha" : "Trocar";
   $("#f-senha").atual.placeholder = temporaria ? "a senha temporária que você recebeu" : "";
-  if (temporaria) return;
+  if (temporaria) { mostrarAba("conta"); return; }
   const amb = $("#ambiente");
   amb.hidden = false;
   amb.textContent = EU.producao ? "Escolha em cada nota: Teste (sem valor fiscal) ou Valor fiscal (nota de verdade)."
@@ -336,8 +342,103 @@ async function carregar() {
   fiscal.disabled = !EU.producao;
   if (!EU.producao) $('#f-emitir input[value="teste"]').checked = true;
   marcarAmbiente();
-  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU);
+  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU); empresaAtual(EU); passos(EU);
   uso();
+}
+
+// Quadro "Comece por aqui": aparece até alguma empresa ter certificado (sem ele nem a nota de teste sai).
+function passos(eu) {
+  const comEmpresa = eu.empresas.length > 0, comCert = eu.empresas.some((e) => e.certificado);
+  $("#passos").hidden = comCert;
+  $("#passo-empresa").classList.toggle("feito", comEmpresa);
+  $("#passo-cert").classList.toggle("feito", comCert);
+  $("#ir-empresa").hidden = comEmpresa;
+  $("#ir-cert").hidden = !comEmpresa || comCert;
+  $(".empresa-barra").classList.toggle("sem-empresa", !comEmpresa);
+  $("#dentro").classList.toggle("sem-certificado", !comCert);  // sem certificado nada sai: os formulários esperam
+  for (const f of [$("#f-emitir"), fNfe]) for (const b of f.querySelectorAll('button[type="submit"]')) b.disabled = !comEmpresa || (f === fNfe && b.disabled);
+  if (!comEmpresa) $("#empresa-nova").open = true;
+  // Quem acabou de chegar cai em Empresas (o primeiro passo); depois, em Emitir.
+  if (!ABA_ESCOLHIDA) { ABA_ESCOLHIDA = comEmpresa ? "emitir" : "empresas"; mostrarAba(ABA_ESCOLHIDA); }
+}
+function irParaEmpresa() {
+  mostrarAba("empresas");
+  const d = $("#empresa-nova");
+  d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#f-empresa").cnpj.focus({ preventScroll: true });
+}
+$("#ir-empresa").onclick = irParaEmpresa;
+for (const a of document.querySelectorAll(".ir-empresas")) a.onclick = (ev) => { ev.preventDefault(); irParaEmpresa(); };
+$("#ir-cert").onclick = () => {
+  mostrarAba("empresas");
+  const f = $("#empresas .f-cert");
+  if (!f) return;
+  f.scrollIntoView({ behavior: "smooth", block: "center" });
+  f.pfx.focus({ preventScroll: true });
+};
+
+// ---------------------------------------------------------------- abas do painel (o endereço guarda a aba: #notas)
+const ABAS = ["emitir", "notas", "empresas", "integracao", "conta"];
+let ABA_ESCOLHIDA = ABAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : null;
+function mostrarAba(aba, escolhida = false) {
+  if (escolhida) ABA_ESCOLHIDA = aba;
+  for (const el of document.querySelectorAll("#dentro > [data-aba]")) el.classList.toggle("fora-da-aba", !el.dataset.aba.split(" ").includes(aba));
+  for (const a of document.querySelectorAll(".abas-painel [data-ir]")) {
+    const ativa = a.dataset.ir === aba;
+    a.classList.toggle("ativa", ativa);
+    if (ativa) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  if (escolhida && location.hash !== `#${aba}`) history.replaceState(null, "", `#${aba}`);
+}
+for (const a of document.querySelectorAll(".abas-painel [data-ir]")) a.onclick = (ev) => { ev.preventDefault(); mostrarAba(a.dataset.ir, true); scrollTo(0, 0); };
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (ABAS.includes(h)) mostrarAba(h, true); });
+mostrarAba(ABA_ESCOLHIDA || "emitir");
+
+// Serviço ou produto: um formulário por vez. A escolha fica lembrada neste navegador.
+function mostrarTipo(tipo) {
+  for (const el of document.querySelectorAll("[data-tipo]")) el.hidden = el.dataset.tipo !== tipo;
+  try { localStorage.setItem("na_tipo_nota", tipo); } catch { /* sem armazenamento */ }
+}
+for (const r of document.querySelectorAll('input[name="tipo_nota"]')) r.onchange = () => mostrarTipo(r.value);
+{
+  let t = "servico";
+  try { t = localStorage.getItem("na_tipo_nota") === "produto" ? "produto" : "servico"; } catch { /* sem armazenamento */ }
+  document.querySelector(`input[name="tipo_nota"][value="${t}"]`).checked = true;
+  mostrarTipo(t);
+}
+
+// Uma empresa escolhida vale para a tela toda: os dois formulários e as duas listas de notas.
+const selAtual = $("#empresa-atual");
+selAtual.onchange = () => {
+  const eid = selAtual.value;
+  try { localStorage.setItem("na_empresa", eid); } catch { /* sem armazenamento */ }
+  const fs = $("#f-emitir").empresa;
+  if (fs.value !== eid) { fs.value = eid; fs.dispatchEvent(new Event("change")); }
+  if (selNfe.value !== eid) { selNfe.value = eid; selNfe.dispatchEvent(new Event("change")); }
+};
+function empresaAtual(eu) {
+  const atual = selAtual.value || (() => { try { return localStorage.getItem("na_empresa") || ""; } catch { return ""; } })();
+  selAtual.innerHTML = eu.empresas.length ? eu.empresas.map((e) => `<option value="${esc(e.id)}">${esc(e.razao)} · ${esc(e.cnpj)}</option>`).join("")
+    : '<option value="">Nenhuma empresa cadastrada</option>';
+  selAtual.disabled = !eu.empresas.length;
+  if (eu.empresas.some((e) => e.id === atual)) selAtual.value = atual;
+  const eid = selAtual.value;
+  if (eid && $("#f-emitir").empresa.value !== eid) { $("#f-emitir").empresa.value = eid; campoSimples(); notas(eid); lembrarServico(); }
+  if (eid && selNfe.value !== eid) { selNfe.value = eid; carregarNfe(eid); }
+}
+
+// O último serviço emitido por empresa fica lembrado (código, NBS, descrição), porque quase sempre se repete.
+const chaveServico = (eid) => `na_servico_${eid}`;
+function lembrarServico() {
+  const f = $("#f-emitir"); let s = null;
+  try { s = JSON.parse(localStorage.getItem(chaveServico(f.empresa.value)) || "null"); } catch { /* sem armazenamento */ }
+  if (!s) return;
+  if (!f.codigo_servico.value) f.codigo_servico.value = s.codigo_servico || "";
+  if (!f.nbs.value && s.nbs) { f.nbs.value = s.nbs; consultarRtc(); }
+  if (!f.descricao.value) f.descricao.value = s.descricao || "";
+}
+function guardarServico(f) {
+  try { localStorage.setItem(chaveServico(f.empresa.value), JSON.stringify({ codigo_servico: f.codigo_servico.value, nbs: f.nbs.value, descricao: f.descricao.value })); } catch { /* sem armazenamento */ }
 }
 
 $("#f-emitir").onsubmit = async (ev) => {
@@ -351,7 +452,8 @@ $("#f-emitir").onsubmit = async (ev) => {
     const n = await api("POST", `/conta/empresas/${f.empresa.value}/notas`, { codigo_servico: f.codigo_servico.value, descricao: f.descricao.value,
       valor: f.valor.value, tomador, ambiente, competencia: f.competencia.value, nbs: f.nbs.value.replace(/\D/g, ""),
       retencoes: retencoesDoForm(f), ibscbs: ibscbsDoForm(f), aliquota_simples: aliquotaSimplesDoForm(f), ref: `painel-${Date.now()}` });
-    saida.textContent = n.status === "emitida" ? `Nota emitida${n.numero_nfse ? ` nº ${n.numero_nfse}` : ""}.`
+    if (n.status === "emitida") guardarServico(f);
+    saida.textContent = n.status === "emitida" ? `Nota emitida${n.numero_nfse ? ` nº ${n.numero_nfse}` : ""}. O PDF está em Notas emitidas.`
       : n.status === "desconhecida" ? "O governo não respondeu. Ela aparece na lista assim que confirmar." : `Recusada: ${n.erros.map((x) => x.dica || x.mensagem).join("; ")}`;
     carregar();
   } catch (err) { saida.textContent = err.message; }
@@ -404,7 +506,9 @@ $("#f-empresa").onsubmit = async (ev) => {
   const f = ev.target;
   try {
     await api("POST", "/conta/empresas", { cnpj: f.cnpj.value, razao: f.razao.value, municipio_ibge: Number(f.municipio.value), regime: f.regime.value });
-    f.reset(); $("#r-empresa").textContent = "Empresa adicionada. Agora suba o certificado."; carregar();
+    f.reset(); f.municipio.innerHTML = '<option value="">Escolha a UF</option>'; f.municipio.disabled = true;
+    $("#empresa-nova").open = false;
+    $("#r-empresa").textContent = ""; carregar();
   } catch (err) { $("#r-empresa").textContent = err.message; }
 };
 
@@ -420,13 +524,13 @@ $("#f-chave").onsubmit = async (ev) => {
 function modoLogin(modo) {
   const f = $("#f-login");
   f.dataset.modo = modo;
-  document.querySelectorAll(".aba").forEach((a) => { const on = a.dataset.aba === modo; a.classList.toggle("ativa", on); a.setAttribute("aria-selected", on); });
+  document.querySelectorAll("#fora .aba").forEach((a) => { const on = a.dataset.aba === modo; a.classList.toggle("ativa", on); a.setAttribute("aria-selected", on); });
   f.querySelectorAll(".so-cadastro").forEach((x) => { x.hidden = modo !== "cadastro"; });
   f.senha.autocomplete = modo === "cadastro" ? "new-password" : "current-password";
   $("#b-login").textContent = modo === "cadastro" ? "Criar conta" : "Entrar";
   $("#r-login").textContent = "";
 }
-document.querySelectorAll(".aba").forEach((a) => { a.onclick = () => modoLogin(a.dataset.aba); });
+document.querySelectorAll("#fora .aba").forEach((a) => { a.onclick = () => modoLogin(a.dataset.aba); });
 if (location.hash === "#criar-conta") modoLogin("cadastro");
 $("#f-login").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -488,7 +592,8 @@ const fNfe = $("#f-nfe"), fCad = $("#f-nfe-cadastro"), selNfe = $("#nfe-empresa"
 
 function nfeEmpresas(eu) {
   const atual = selNfe.value;
-  selNfe.innerHTML = eu.empresas.map((e) => `<option value="${esc(e.id)}">${esc(e.razao)}</option>`).join("");
+  selNfe.innerHTML = eu.empresas.length ? eu.empresas.map((e) => `<option value="${esc(e.id)}">${esc(e.razao)}</option>`).join("")
+    : '<option value="">Cadastre uma empresa primeiro</option>';
   if (atual) selNfe.value = atual;
   const fiscal = fNfe.querySelector('input[value="producao"]');
   fiscal.disabled = !eu.producao;
@@ -513,6 +618,8 @@ async function carregarNfe(eid) {
     : "Cadastro da NF-e: falta preencher (inscrição estadual e endereço)";
   $("#nfe-cadastro-caixa").open = regimeOk && !cad.pronto;
   $("#b-nfe").disabled = !(regimeOk && cad.pronto);
+  fNfe.classList.toggle("escondido", !(regimeOk && cad.pronto));
+  $("#nfe-falta-cadastro").hidden = !regimeOk || cad.pronto;
   if (!$("#f-inut").serie.value) $("#f-inut").serie.value = cad.serie_teste || 1;
   notasNfe(eid);
   inutilizacoes(eid);

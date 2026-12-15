@@ -67,3 +67,43 @@ button.perigo { background: var(--erro); color: #fff; border-color: var(--erro);
 fieldset.pilha { border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; margin: 0; }
 .titulo-linha .acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #dentro.so-senha > :not(#senha-caixa) { display: none; }
+
+/* Painel do cliente: primeiros passos e dicas de campo */
+.passos { list-style: none; counter-reset: passo; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; }
+.passos li { counter-increment: passo; position: relative; padding-left: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.passos li::before { content: counter(passo); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: .9rem; border: 2px solid var(--marca); color: var(--marca); }
+.passos li span { color: var(--suave); font-size: .9rem; max-width: 70ch; }
+.passos li.feito::before { content: "✓"; background: var(--marca); color: var(--marca-texto); }
+.passos li.feito strong { text-decoration: line-through; color: var(--suave); }
+.passos li.feito span, .passos li.feito button { display: none; }
+.dica-campo { margin: 2px 0 0; font-size: .8rem; }
+.dica-campo[hidden] { display: none; }
+
+/* Painel do cliente: abas, empresa da tela, tipo de nota, etapas do formulário */
+.fora-da-aba { display: none !important; }
+.escondido { display: none !important; }
+.abas-painel { margin: 0 0 18px; padding-top: 6px;
+  overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.abas-painel .aba { text-decoration: none; padding: 12px 14px; font-weight: 550; }
+.abas-painel .aba:hover { color: var(--texto); }
+.empresa-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; margin: 0 0 18px; }
+.empresa-barra label { flex: 1 1 320px; max-width: 520px; color: var(--texto); font-weight: 600; }
+.empresa-barra select { font-weight: 500; }
+.empresa-barra .dica { margin: 0 0 10px; }
+.empresa-barra.sem-empresa select { border-style: dashed; }
+.tipo-nota { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; }
+.tipo-nota-pergunta { grid-column: 1 / -1; margin: 0; font-weight: 600; }
+.tipo-nota-opcao { flex-direction: row; align-items: flex-start; gap: 12px; padding: 16px 18px; border: 1px solid var(--borda);
+  border-radius: 14px; background: var(--cartao); color: var(--suave); cursor: pointer; font-size: .9rem; line-height: 1.45; }
+.tipo-nota-opcao strong { color: var(--texto); font-size: 1rem; }
+.tipo-nota-opcao input { margin-top: 4px; accent-color: var(--marca); width: auto; }
+.tipo-nota-opcao:has(input:checked) { border-color: var(--marca); background: var(--marca-claro); }
+.tipo-nota-opcao:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 2px; }
+h3.etapa { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--borda); font-size: 1rem; color: var(--texto); }
+#f-emitir h3.etapa:first-of-type, #f-nfe h3.etapa:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+.inut-caixa { margin-top: 18px; }
+@media (max-width: 640px) { .tipo-nota { grid-template-columns: 1fr; } }
+#dentro.sem-certificado .tipo-nota, #dentro.sem-certificado [data-tipo] { display: none; }
+#f-emitir h3.etapa:first-of-type, #f-nfe h3.etapa:first-of-type { margin-top: 6px; }
+.sub-empresa { margin: 16px 0 4px; font-size: .9rem; color: var(--texto); }

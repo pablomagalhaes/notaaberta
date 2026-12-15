@@ -34,21 +34,55 @@
   </section>
 
   <div id="dentro" hidden>
-    <section class="cartao" id="plano"></section>
+    <nav class="abas abas-painel" aria-label="Seções do painel">
+      <a class="aba" href="#emitir" data-ir="emitir">Emitir nota</a>
+      <a class="aba" href="#notas" data-ir="notas">Notas emitidas</a>
+      <a class="aba" href="#empresas" data-ir="empresas">Empresas</a>
+      <a class="aba" href="#integracao" data-ir="integracao">Integração (API)</a>
+      <a class="aba" href="#conta" data-ir="conta">Minha conta</a>
+    </nav>
 
-    <section class="cartao">
-      <h2>Emitir nota de serviço</h2>
+    <div class="empresa-barra" data-aba="emitir notas">
+      <label>Empresa <select id="empresa-atual" aria-describedby="empresa-barra-dica"></select></label>
+      <p class="dica" id="empresa-barra-dica">O CNPJ que emite as notas. <a href="#empresas" class="ir-empresas">Cadastrar ou gerenciar empresas</a></p>
+    </div>
+
+    <section class="cartao" id="plano" data-aba="conta"></section>
+
+    <section class="cartao" id="passos" data-aba="emitir empresas" hidden>
+      <h2>Comece por aqui</h2>
+      <p class="dica">Faltam estes passos para emitir a primeira nota. Este quadro some quando a empresa tiver o certificado.</p>
+      <ol class="passos">
+        <li id="passo-empresa"><strong>Cadastre a empresa que vai emitir as notas.</strong>
+          <span>É o CNPJ que presta o serviço ou vende o produto: razão social, município da sede e regime tributário.</span>
+          <button type="button" class="secundario mini" id="ir-empresa">Cadastrar empresa</button></li>
+        <li id="passo-cert"><strong>Envie o certificado digital A1 da empresa.</strong>
+          <span>É o arquivo .pfx (ou .p12) e a senha dele, comprado numa certificadora (Serasa, Certisign, Valid, Soluti…); o contador costuma ter.
+          Ele assina as notas, inclusive as de teste, e fica guardado criptografado. Certificado A3 (cartão ou token) não serve.</span>
+          <button type="button" class="secundario mini" id="ir-cert" hidden>Enviar certificado</button></li>
+        <li id="passo-nota"><strong>Emita uma nota de teste.</strong>
+          <span>No formulário, deixe marcado "Teste": a nota vai para o ambiente de teste do governo e não tem valor fiscal.</span></li>
+      </ol>
+    </section>
+
+    <div class="tipo-nota" data-aba="emitir" role="radiogroup" aria-label="Que nota você vai emitir?">
+      <p class="tipo-nota-pergunta">Que nota você vai emitir?</p>
+      <label class="tipo-nota-opcao"><input type="radio" name="tipo_nota" value="servico" checked>
+        <span><strong>Serviço</strong> · NFS-e. Para quem presta serviço: consultoria, manutenção, lava-rápido, oficina, aulas…</span></label>
+      <label class="tipo-nota-opcao"><input type="radio" name="tipo_nota" value="produto">
+        <span><strong>Produto</strong> · NF-e. Para quem vende mercadoria: loja, distribuidora, peças…</span></label>
+    </div>
+
+    <section class="cartao" id="cartao-servico" data-aba="emitir" data-tipo="servico">
+      <h2>Nota de serviço (NFS-e)</h2>
+      <p class="dica">Sai pelo emissor nacional do governo, com o PDF oficial (DANFSe). Comece pelo cliente; o que fica em branco é opcional.</p>
       <form id="f-emitir" class="grade3">
-        <label>Empresa <select name="empresa" required></select></label>
-        <label>Código de tributação nacional <input name="codigo_servico" inputmode="numeric" pattern="\d{6}" placeholder="010101" required></label>
-        <label>Valor (R$) <input name="valor" inputmode="decimal" placeholder="1500,00" required></label>
-        <label id="l-simples" hidden>Alíquota do Simples (%) <input name="aliquota_simples" inputmode="decimal" placeholder="6,00"
-          title="Percentual aproximado dos tributos do Simples Nacional, como no emissor oficial (vazio = 0)"></label>
-        <label class="largo3">Descrição do serviço <input name="descricao" maxlength="2000" required></label>
-        <label>CPF/CNPJ do tomador <input name="doc" inputmode="numeric"></label>
-        <label>Nome do tomador <input name="nome"></label>
-        <label>E-mail do tomador <input name="email" type="email"></label>
-        <details class="largo3" id="end-tomador"><summary>Endereço do tomador (opcional)</summary>
+        <label class="escondido">Empresa <select name="empresa" required></select></label>
+        <h3 class="largo3 etapa">Para quem é a nota</h3>
+        <label>CPF ou CNPJ do cliente <input name="doc" inputmode="numeric" placeholder="vazio = cliente não identificado"></label>
+        <label>Nome do cliente <input name="nome"></label>
+        <label>E-mail do cliente <input name="email" type="email" placeholder="opcional"></label>
+        <details class="largo3" id="end-tomador"><summary>Endereço do cliente (opcional)</summary>
           <div class="grade3">
             <label>CEP <input name="cep" inputmode="numeric" placeholder="88000-000" autocomplete="off"></label>
             <label class="largo">Logradouro <input name="logradouro" maxlength="255"></label>
@@ -59,8 +93,20 @@
             <p class="dica largo3" id="r-cep"></p>
           </div>
         </details>
-        <label>Competência (quando o serviço foi prestado) <input name="competencia" type="date" required></label>
-        <label>NBS (9 dígitos, liga o IBS/CBS) <input name="nbs" inputmode="numeric" pattern="\d{9}" placeholder="115021000"></label>
+        <h3 class="largo3 etapa">O serviço</h3>
+        <label class="largo3">O que foi feito <input name="descricao" maxlength="2000" required placeholder="ex.: Lavagem completa do veículo placa ABC1D23">
+          <small class="dica dica-campo">Aparece na nota como a descrição do serviço.</small></label>
+        <label>Valor (R$) <input name="valor" inputmode="decimal" placeholder="1500,00" required></label>
+        <label>Data do serviço <input name="competencia" type="date" required>
+          <small class="dica dica-campo">A competência: o dia em que o serviço foi prestado.</small></label>
+        <label id="l-simples" hidden>Alíquota do Simples (%) <input name="aliquota_simples" inputmode="decimal" placeholder="6,00"
+          title="Percentual aproximado dos tributos do Simples Nacional, como no emissor oficial (vazio = 0)">
+          <small class="dica dica-campo">Seu percentual no Simples. Fica lembrado.</small></label>
+        <label>Código do serviço <input name="codigo_servico" inputmode="numeric" pattern="\d{6}" placeholder="010101" required list="codigos-usados">
+          <small class="dica dica-campo">Código de tributação nacional, 6 dígitos. O contador informa; depois fica lembrado.</small></label>
+        <datalist id="codigos-usados"></datalist>
+        <label>NBS (opcional) <input name="nbs" inputmode="numeric" pattern="\d{9}" placeholder="115021000">
+          <small class="dica dica-campo">9 dígitos. Liga o cálculo da CBS e do IBS da Reforma Tributária.</small></label>
         <div class="largo3 rtc" id="rtc" hidden>
           <p class="rtc-titulo"><strong>Reforma Tributária</strong> · CBS e IBS classificados pelo motor oficial da Receita</p>
           <p id="rtc-classe"></p>
@@ -68,7 +114,7 @@
           <p id="rtc-previa" class="rtc-previa"></p>
           <label class="opcao-linha"><input type="checkbox" name="sem_rtc"> Emitir sem o grupo IBS/CBS</label>
         </div>
-        <details class="largo3" id="retencoes"><summary>Retenções na fonte (Lucro Real, Presumido, órgão público)</summary>
+        <details class="largo3" id="retencoes"><summary>Impostos retidos pelo cliente (só se o contador pediu)</summary>
           <div class="grade3">
             <label class="opcao-linha"><input type="checkbox" name="iss_retido"> ISS retido pelo tomador</label>
             <label>Alíquota do ISS (%) <input name="aliquota_iss" inputmode="decimal" placeholder="2,00"></label>
@@ -82,6 +128,7 @@
           </div>
         </details>
         <p class="dica largo3" id="dica-repetir" hidden></p>
+        <h3 class="largo3 etapa">Emitir</h3>
         <fieldset class="largo3 ambiente-escolha"><legend>Tipo de nota</legend>
           <label class="opcao"><input type="radio" name="ambiente" value="teste" checked><span><strong>Teste</strong> · sem valor fiscal, vai para o ambiente de teste do governo</span></label>
           <label class="opcao"><input type="radio" name="ambiente" value="producao"><span><strong>Valor fiscal</strong> · nota de verdade, gera imposto</span></label>
@@ -90,10 +137,10 @@
       </form>
     </section>
 
-    <section class="cartao" id="nfe">
+    <section class="cartao" id="nfe" data-aba="emitir" data-tipo="produto" hidden>
       <h2>Nota de produto (NF-e)</h2>
       <p class="dica">Venda de mercadoria, modelo 55, direto na SEFAZ do estado da empresa. Simples Nacional, MEI e regime normal (Lucro Presumido e Real; a tributação de cada item é a que o contador definir).</p>
-      <label>Empresa <select name="empresa" id="nfe-empresa"></select></label>
+      <label class="escondido">Empresa <select name="empresa" id="nfe-empresa"></select></label>
       <details id="nfe-cadastro-caixa"><summary id="nfe-cadastro-resumo">Cadastro da NF-e da empresa</summary>
         <form id="f-nfe-cadastro" class="grade3">
           <label>Inscrição estadual <input name="ie" inputmode="numeric" required></label>
@@ -112,7 +159,9 @@
           <div class="largo3 acoes"><button type="submit" class="secundario">Salvar cadastro</button><span class="dica" id="r-nfe-cadastro"></span></div>
         </form>
       </details>
+      <p class="faixa" id="nfe-falta-cadastro" hidden>Antes da primeira NF-e, preencha o cadastro acima (uma vez só): a SEFAZ exige a inscrição estadual e o endereço da empresa.</p>
       <form id="f-nfe" class="grade3">
+        <h3 class="largo3 etapa">Para quem é a nota</h3>
         <label>CPF/CNPJ do destinatário <input name="documento" inputmode="numeric" required></label>
         <label>Nome do destinatário <input name="nome" maxlength="60" required></label>
         <label>IE do destinatário (vazio = não contribuinte) <input name="ie" inputmode="numeric"></label>
@@ -124,11 +173,13 @@
         <label>Bairro <input name="bairro" maxlength="60" required></label>
         <label>Município <input name="municipio" readonly tabindex="-1" placeholder="sai do CEP"><input name="municipio_ibge" type="hidden"><input name="uf" type="hidden"></label>
         <p class="dica largo3" id="r-nfe-cep"></p>
+        <h3 class="largo3 etapa">Produtos</h3>
         <div class="largo3">
           <table class="itens-nfe"><thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th class="num">Qtd.</th><th class="num">Valor un. (R$)</th><th id="th-trib">CSOSN</th><th></th></tr></thead>
             <tbody id="nfe-itens"></tbody></table>
           <button type="button" class="secundario mini" id="nfe-mais-item">+ item</button>
         </div>
+        <h3 class="largo3 etapa">Pagamento</h3>
         <label>Frete (R$) <input name="frete" inputmode="decimal" placeholder="0,00"></label>
         <label>Pagamento <select name="forma_pagamento">
           <option value="pix">Pix</option><option value="credito">Cartão de crédito</option><option value="debito">Cartão de débito</option>
@@ -137,14 +188,44 @@
         <label class="opcao-linha"><input type="checkbox" name="presencial"> Venda presencial</label>
         <label class="largo3">Informações complementares (opcional) <input name="informacoes" maxlength="2000"></label>
         <p class="largo3 nfe-total" id="nfe-total"></p>
+        <h3 class="largo3 etapa">Emitir</h3>
         <fieldset class="largo3 ambiente-escolha"><legend>Tipo de nota</legend>
           <label class="opcao"><input type="radio" name="ambiente" value="teste" checked><span><strong>Teste</strong> · homologação da SEFAZ, sem valor fiscal</span></label>
           <label class="opcao"><input type="radio" name="ambiente" value="producao"><span><strong>Valor fiscal</strong> · nota de verdade, gera imposto</span></label>
         </fieldset>
         <div class="largo3 acoes"><button type="submit" id="b-nfe">Emitir NF-e de teste</button><span class="dica" id="r-nfe"></span></div>
       </form>
+    </section>
+
+    <section class="cartao" id="empresas-cartao" data-aba="empresas">
+      <h2>Empresas</h2>
+      <p class="dica">Cada empresa (CNPJ) emite as próprias notas com o próprio certificado. Cadastre quantas precisar.</p>
+      <div id="empresas"></div>
+      <details id="empresa-nova"><summary>Adicionar empresa</summary>
+        <form id="f-empresa" class="grade3">
+          <label>CNPJ <input name="cnpj" inputmode="numeric" placeholder="00.000.000/0001-00" required>
+            <small class="dica dica-campo">Só os números ou com pontuação.</small></label>
+          <label class="largo">Razão social <input name="razao" required>
+            <small class="dica dica-campo">O nome que está no cartão CNPJ.</small></label>
+          <label>UF <select name="uf" required><option value="">Carregando…</option></select></label>
+          <label>Município <select name="municipio" required disabled><option value="">Escolha a UF</option></select>
+            <small class="dica dica-campo">Onde fica a sede: define a prefeitura da nota de serviço.</small></label>
+          <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal (Lucro Presumido ou Real)</option></select>
+            <small class="dica dica-campo">Na dúvida, pergunte ao contador.</small></label>
+          <div class="largo3 acoes"><button type="submit">Adicionar</button><span class="dica" id="r-empresa"></span></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="cartao" data-aba="notas">
+      <h2>Notas de serviço (NFS-e)</h2>
+      <div id="notas"><p class="dica">Nenhuma empresa cadastrada.</p></div>
+    </section>
+
+    <section class="cartao" data-aba="notas">
+      <h2>Notas de produto (NF-e)</h2>
       <div id="nfe-notas"></div>
-      <details id="nfe-inut-caixa"><summary>Inutilizar numeração</summary>
+      <details id="nfe-inut-caixa" class="inut-caixa"><summary>Inutilizar numeração</summary>
         <p class="dica">Para números que nunca viraram nota (recusas no meio da série, saltos). O contador costuma pedir
           isso no fim do mês. Não vale para número de nota emitida, denegada ou cancelada.</p>
         <div id="nfe-pulados"></div>
@@ -163,27 +244,13 @@
       </details>
     </section>
 
-    <section class="cartao">
-      <h2>Empresas</h2>
-      <div id="empresas"></div>
-      <details><summary>Adicionar empresa</summary>
-        <form id="f-empresa" class="grade3">
-          <label>CNPJ <input name="cnpj" inputmode="numeric" required></label>
-          <label class="largo">Razão social <input name="razao" required></label>
-          <label>UF <select name="uf" required><option value="">Carregando…</option></select></label>
-          <label>Município <select name="municipio" required disabled><option value="">Escolha a UF</option></select></label>
-          <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal</option></select></label>
-          <div class="largo3 acoes"><button type="submit">Adicionar</button><span class="dica" id="r-empresa"></span></div>
-        </form>
-      </details>
+    <section class="cartao" data-aba="integracao">
+      <h2>Integração com o seu sistema</h2>
+      <p class="dica">Esta parte é para quem vai ligar um sistema próprio (ERP, loja virtual, agente de IA) para emitir sozinho.
+        Se você emite pela tela, pode ignorar. Como fazer: <a href="/docs">documentação da API</a>.</p>
     </section>
 
-    <section class="cartao">
-      <h2>Últimas notas</h2>
-      <div id="notas"><p class="dica">Escolha a empresa no formulário de emissão.</p></div>
-    </section>
-
-    <section class="cartao">
+    <section class="cartao" data-aba="integracao">
       <h2>Chaves de API e MCP</h2>
       <p class="dica">Para o seu sistema ou agente emitir por você. Uma chave "só desta empresa" serve para dar a cada loja
         do seu sistema a própria chave. A chave aparece uma vez só.</p>
@@ -195,7 +262,7 @@
       <p id="chave-nova" class="faixa" hidden></p>
     </section>
 
-    <section class="cartao" id="uso">
+    <section class="cartao" id="uso" data-aba="integracao">
       <div class="titulo-linha"><h2>Uso da API</h2>
         <select id="uso-dias" aria-label="Período"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option></select></div>
       <div id="uso-kpis" class="uso-kpis"></div>
@@ -208,7 +275,7 @@
       <div class="rolar"><table class="tabela" id="uso-notas"><thead><tr><th>Empresa</th><th class="num">Valor fiscal</th><th class="num">Teste</th><th class="num">Recusadas</th><th class="num">Canceladas</th></tr></thead><tbody></tbody></table></div>
     </section>
 
-    <section class="cartao" id="webhook">
+    <section class="cartao" id="webhook" data-aba="integracao">
       <h2>Webhook</h2>
       <p class="dica">Avisamos o seu sistema quando uma nota é emitida, recusada ou cancelada. Como conferir a assinatura:
         <a href="/docs#webhook">documentação</a>.</p>
@@ -223,7 +290,7 @@
       <div class="rolar"><table class="tabela" id="wh-entregas" hidden><thead><tr><th>Quando</th><th>Evento</th><th class="num">Tentativas</th><th>Resultado</th></tr></thead><tbody></tbody></table></div>
     </section>
 
-    <section class="cartao" id="senha-caixa" hidden>
+    <section class="cartao" id="senha-caixa" data-aba="conta" hidden>
       <h2>Trocar senha</h2>
       <p class="dica" id="senha-temporaria-aviso" hidden>Você entrou com uma senha temporária. Crie a sua senha para
         começar a usar o painel: 10 caracteres ou mais (uma frase com três palavras funciona bem).</p>
@@ -239,6 +306,7 @@
   <article class="empresa">
     <h3 class="e-nome"></h3>
     <p class="dica e-info"></p>
+    <h4 class="sub-empresa">Certificado digital A1</h4>
     <form class="f-cert acoes">
       <label>Certificado A1 (.pfx) <input type="file" name="pfx" accept=".pfx,.p12" required></label>
       <label>Senha do certificado <input type="password" name="senha" autocomplete="off" required></label>
@@ -246,6 +314,7 @@
       <button type="button" class="secundario apagar-cert" hidden>Apagar certificado</button>
       <span class="dica r-cert"></span>
     </form>
+    <h4 class="sub-empresa">Dados fiscais (opcional)</h4>
     <form class="f-fiscal acoes">
       <label>Inscrição municipal <input name="inscricao_municipal" maxlength="20" autocomplete="off" placeholder="só se a prefeitura pede"></label>
       <label>Regime especial (ISS)
