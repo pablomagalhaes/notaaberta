@@ -336,7 +336,7 @@ async function carregar() {
   const amb = $("#ambiente");
   amb.hidden = false;
   amb.textContent = EU.producao ? "Escolha em cada nota: Teste (sem valor fiscal) ou Valor fiscal (nota de verdade)."
-    : "Este servidor só emite nota de teste (ambiente de teste do governo): as notas NÃO têm valor fiscal.";
+    : "Por enquanto dá para emitir só nota de teste, sem valor fiscal. A emissão de notas de verdade ainda não foi liberada neste servidor.";
   amb.classList.toggle("faixa-teste", !EU.producao);
   const fiscal = $('#f-emitir input[value="producao"]');
   fiscal.disabled = !EU.producao;
