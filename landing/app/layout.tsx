@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import "@fontsource/schibsted-grotesk/400.css";
 import "@fontsource/schibsted-grotesk/500.css";
 import "@fontsource/schibsted-grotesk/700.css";
@@ -18,10 +19,22 @@ export const metadata: Metadata = {
   },
 };
 
+// Google tag do contêiner do Tag Manager (Analytics). Só na página oficial: o painel, onde ficam certificados e
+// dados fiscais dos clientes, não carrega script de terceiros.
+const GTM_ID = "GTM-MHHFTWKV";
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR">
-      <body>{children}</body>
+      <body>
+        {children}
+        <Script src={`https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`} strategy="afterInteractive" />
+        <Script id="google-tag" strategy="afterInteractive">
+          {`window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());`}
+        </Script>
+      </body>
     </html>
   );
 }
