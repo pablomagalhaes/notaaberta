@@ -11,6 +11,8 @@ produção. Mantidas as regras que ele aprendeu pagando:
   - grupo IBSCBS (Reforma Tributária) em dois formatos, medidos na Sefin em 20/11/2026: a produção ainda valida o
     esquema anterior (finNFSe dentro do grupo e CST/cClassTrib dentro de gIBSCBS); a produção restrita, o 1.02 (sem
     finNFSe no grupo e CST/cClassTrib direto em trib). Quem calcula CBS e IBS na nota é a Sefin; a DPS só classifica.
+  - produção restrita com a NT 009 exige versao="1.02" na DPS (medido em 14/12/2026, E1235 TVerNFSe); a produção
+    segue em 1.01 nos endpoints atuais;
   - produção restrita com a NT 009 (medido em 02/12/2026, E1235 "esperado indDest"): indDest saiu do IBSCBS e é
     obrigatório em infDPS, logo depois de toma (0 = o destinatário é o próprio tomador).
 """
@@ -28,7 +30,10 @@ from cryptography.hazmat.primitives.asymmetric import padding
 NS = "http://www.sped.fazenda.gov.br/nfse"
 DSIG = "http://www.w3.org/2000/09/xmldsig#"
 C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
-LEIAUTE = "1.01"
+LEIAUTE = "1.01"  # produção (endpoints atuais da Sefin, NT 004)
+# Produção restrita na NT 009: desde 12/2026 confere o atributo versao (TVerNFSe) — E1235 "The value '1.01' is
+# invalid according to its datatype TVerNFSe" (Preto Fosco, 14/12/2026). A estrutura 1.02 já era usada lá.
+LEIAUTE_RESTRITA = "1.02"
 VER_APLIC = "nota-aberta-1"
 TIPO_CNPJ = "2"
 EVENTO_CANCELAMENTO = "101101"
@@ -243,7 +248,7 @@ def montar(*, producao: bool, prestador: Prestador, serie: str, numero: int, emi
                         _el("trib", [trib_mun, trib_fed, tot])]),
         grupo_rtc,
     ])
-    return ident, (f'<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="{NS}" versao="{LEIAUTE}">'
+    return ident, (f'<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="{NS}" versao="{LEIAUTE if producao else LEIAUTE_RESTRITA}">'
                    f'<infDPS Id="{ident}">{corpo}</infDPS></DPS>')
 
 

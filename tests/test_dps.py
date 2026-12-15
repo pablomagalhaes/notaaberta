@@ -250,3 +250,12 @@ def test_regime_especial_fora_da_enumeracao_do_xsd_recusa_a_dps():
     for codigo in ("7", "8", "10", ""):
         with pytest.raises(dps.DpsInvalida):
             _montar(prestador=dps.Prestador(cnpj=CNPJ, municipio_ibge="4205407", regime="mei", regime_especial=codigo))
+
+
+def test_versao_da_dps_1_02_na_producao_restrita_e_1_01_na_producao():
+    # E1235 da Sefin em 14/12/2026: "The 'versao' attribute is invalid - The value '1.01' is invalid according to its
+    # datatype TVerNFSe" (produção restrita na NT 009).
+    _, xml = _montar(producao=False)
+    assert lxml.fromstring(xml.encode()).get("versao") == "1.02"
+    _, xml = _montar(producao=True)
+    assert lxml.fromstring(xml.encode()).get("versao") == "1.01"
