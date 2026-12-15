@@ -19,6 +19,7 @@ import urllib.parse
 from http.cookies import CookieError, SimpleCookie
 
 import cofre
+from clientes import Clientes, consultar_cnpj
 import email_nota
 import oauth
 import planos as planos_mod
@@ -170,8 +171,10 @@ class Conta:
         self.emissor_nfe = emissor_nfe or EmissorNfe(contas, producao=self.emissor.producao)
         self.emissor_nfce = emissor_nfce or EmissorNfce(contas, producao=self.emissor.producao)
         self.webhooks = webhooks or Webhooks(contas, env=self.env)
+        self.clientes = Clientes(contas)
         self.limite_login = Limite(10, 60)  # por IP: 10 tentativas de senha por minuto
         self.limite_cadastro = Limite(5, 3600)  # por IP: 5 contas novas por hora
+        self.limite_cnpj = Limite(30, 60)  # por conta: consultas de CNPJ por minuto (a BrasilAPI é pública e gratuita)
         self.limite_email = Limite(40, 3600)  # por conta: 40 e-mails de nota por hora (o painel não vira disparador)
         self._ctx = threading.local()
 
@@ -343,6 +346,18 @@ class Conta:
             eid = str(d.get("empresa_id") or "") or None
             return Resultado(201, {"chave": self.c.criar_chave(u["id"], str(d.get("nome", "")), eid), "empresa_id": eid,
                                    "aviso": "guarde agora: ela não aparece de novo"})
+        if len(partes) == 2 and partes[0] == "cnpj" and m == "GET":
+            if not self.limite_cnpj.aceita(u["id"]):
+                raise Erro(429, "muitas_consultas", "muitas consultas de CNPJ; espere um minuto")
+            return Resultado(200, consultar_cnpj(partes[1]))
+        if partes == ["clientes"] and m == "GET":
+            return Resultado(200, {"clientes": self.clientes.lista(u["id"])})
+        if partes == ["clientes"] and m == "PUT":
+            return Resultado(200, self.clientes.salvar(u["id"], self._json(corpo)))
+        if len(partes) == 2 and partes[0] == "clientes" and m == "DELETE":
+            if not self.clientes.apagar(u["id"], partes[1]):
+                raise Erro(404, "cliente_nao_encontrado", "cliente não encontrado")
+            return Resultado(200, {"apagado": True})
         if partes == ["webhook"] and m == "PUT":
             return Resultado(200, self.webhooks.configurar(u["id"], str(self._json(corpo).get("url", "")), self._mestra()))
         if partes == ["webhook"] and m == "GET":
@@ -379,7 +394,10 @@ class Conta:
             return Resultado(200, self.emissor.conferir(u["id"], eid, self._json(corpo)))
         if resto == ["notas"] and m == "POST":
             plano = self.planos.do_email(u["email"])
-            nota = self.emissor.emitir(u["id"], eid, self._json(corpo), limite_mes=plano["notas_mes"], mestra=self._mestra())
+            pedido = self._json(corpo)
+            nota = self.emissor.emitir(u["id"], eid, pedido, limite_mes=plano["notas_mes"], mestra=self._mestra())
+            if nota["status"] == "emitida":
+                self.clientes.da_nota(u["id"], pedido.get("tomador"))
             return Resultado(201 if nota["status"] == "emitida" else 202, nota)
         if len(resto) == 3 and resto[0] == "notas" and resto[2] == "cancelar" and m == "POST":
             d = self._json(corpo)
@@ -468,7 +486,10 @@ class Conta:
             return Resultado(200, {"notas": e.notas(u["id"], eid)})
         if resto == [] and m == "POST":
             plano = self.planos.do_email(u["email"])
-            nota = e.emitir(u["id"], eid, self._json(corpo), limite_mes=plano["notas_mes"], mestra=self._mestra())
+            pedido = self._json(corpo)
+            nota = e.emitir(u["id"], eid, pedido, limite_mes=plano["notas_mes"], mestra=self._mestra())
+            if nota["status"] == "emitida":
+                self.clientes.da_nota(u["id"], pedido.get("destinatario"))
             return Resultado(201 if nota["status"] == "emitida" else 202, nota)
         if resto == ["inutilizar"] and m == "POST":
             r = e.inutilizar(u["id"], eid, self._json(corpo), mestra=self._mestra())

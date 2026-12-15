@@ -366,7 +366,7 @@ async function carregar() {
   fiscal.disabled = !EU.producao;
   if (!EU.producao) $('#f-emitir input[value="teste"]').checked = true;
   marcarAmbiente();
-  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU); empresaAtual(EU); passos(EU);
+  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU); empresaAtual(EU); passos(EU); carregarClientes();
   uso();
 }
 
@@ -413,11 +413,12 @@ for (const a of document.querySelectorAll(".lateral a")) a.addEventListener("cli
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && document.body.classList.contains("menu-aberto")) { menuCelular(false); $("#abrir-menu").focus(); } });
 
 // ---------------------------------------------------------------- abas do painel (o endereço guarda a aba: #notas)
-const ABAS = ["emitir", "notas", "empresas", "integracao", "conta"];
+const ABAS = ["emitir", "notas", "empresas", "clientes", "integracao", "conta"];
 const TITULOS = {
   emitir: ["Emitir nota", "Nota de serviço ou de produto, de teste ou com valor fiscal."],
   notas: ["Notas emitidas", "PDF, XML, cancelamento e carta de correção."],
   empresas: ["Empresas", "Os CNPJs que emitem notas e os certificados de cada um."],
+  clientes: ["Clientes", "Quem recebe as suas notas, salvo para não digitar de novo. CPF ou CNPJ."],
   integracao: ["Integração (API)", "Para o seu sistema emitir sozinho. Quem usa só a tela pode ignorar."],
   conta: ["Minha conta", "Plano e senha."],
 };
@@ -534,6 +535,13 @@ function ibscbsDoForm(f) {
   f.sem_rtc.addEventListener("change", previa);
   for (const k of ["valor", "aliquota_iss", "pis", "cofins", "irrf", "csll", "inss"]) f[k].addEventListener("input", () => { previa(); totalRetido(f); });
   for (const k of ["iss_retido", "pis_cofins_retidos"]) f[k].addEventListener("change", () => totalRetido(f));
+  // E0237: ISS retido pelo tomador exige o endereço dele. Abre a seção na hora para ninguém esquecer.
+  f.iss_retido.addEventListener("change", () => {
+    if (f.iss_retido.checked && !f.cep.value.trim()) {
+      $("#end-tomador").open = true;
+      $("#r-cep").textContent = "Com ISS retido, o endereço do cliente é obrigatório: preencha CEP, número e bairro.";
+    }
+  });
 }
 $("#f-emitir").cep.addEventListener("blur", () => buscarCep($("#f-emitir")));
 // Contador da descrição: o PDF mostra até uns 1.300 caracteres; a nota guarda até 2.000.
@@ -876,7 +884,95 @@ fNfe.onsubmit = async (ev) => {
       : n.status === "desconhecida" ? "A SEFAZ não respondeu. Ela aparece na lista assim que confirmar."
       : `${ESTADOS_NFE[n.status] || n.status}: ${n.erros.map((x) => `${x.codigo} ${x.mensagem}`).join("; ")}`;
     notasNfe(selNfe.value);
+    if (n.status === "emitida") carregarClientes();
   } catch (err) { saida.textContent = err.message; }
+};
+
+// ---------------------------------------------------------------- clientes salvos
+// A nota emitida salva o cliente no servidor. Aqui: lista, preenchimento dos formulários pelo CPF/CNPJ e consulta do
+// CNPJ na Receita (pelo servidor, BrasilAPI) para cliente novo. CPF não tem consulta pública: digita uma vez e fica salvo.
+let CLIENTES = [];
+const soDigitos = (v) => String(v || "").replace(/\D/g, "");
+const fmtDoc = (d) => d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5")
+  : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d;
+async function carregarClientes() {
+  try { CLIENTES = (await api("GET", "/conta/clientes")).clientes; } catch { return; }
+  $("#clientes-salvos").innerHTML = CLIENTES.map((c) => `<option value="${esc(c.documento)}">${esc(c.nome)}${c.municipio ? ` · ${esc(c.municipio)}` : ""}</option>`).join("");
+  tabelaClientes();
+}
+function tabelaClientes() {
+  const q = $("#clientes-busca").value.trim().toLowerCase(), qd = soDigitos(q);
+  const lista = CLIENTES.filter((c) => !q || c.nome.toLowerCase().includes(q) || (c.municipio || "").toLowerCase().includes(q)
+    || (qd && c.documento.includes(qd)));
+  $("#clientes-vazio").hidden = CLIENTES.length > 0;
+  $("#clientes-tabela").hidden = !CLIENTES.length;
+  $("#clientes-tabela tbody").innerHTML = lista.map((c) => `<tr><td><strong>${esc(c.nome)}</strong></td><td>${esc(fmtDoc(c.documento))}</td>
+    <td>${esc(c.municipio ? `${c.municipio}/${c.uf}` : "—")}</td><td>${esc(c.email || "—")}</td>
+    <td class="acoes-linha"><button type="button" class="secundario mini" data-editar-cli="${esc(c.id)}">Editar</button>
+      <button type="button" class="secundario mini" data-apagar-cli="${esc(c.id)}">Apagar</button></td></tr>`).join("");
+  document.querySelectorAll("[data-editar-cli]").forEach((b) => { b.onclick = () => editarCliente(CLIENTES.find((c) => c.id === b.dataset.editarCli)); });
+  document.querySelectorAll("[data-apagar-cli]").forEach((b) => { b.onclick = async () => {
+    const c = CLIENTES.find((x) => x.id === b.dataset.apagarCli);
+    if (!confirm(`Apagar ${c.nome} dos clientes salvos? As notas emitidas não mudam.`)) return;
+    try { await api("DELETE", `/conta/clientes/${c.id}`); carregarClientes(); } catch (err) { alert(err.message); }
+  }; });
+}
+$("#clientes-busca").addEventListener("input", tabelaClientes);
+
+// Preenche um formulário com o cliente. `f.doc` (NFS-e) ou `f.documento` (NF-e e cadastro); cidade/município conforme o form.
+function preencherCliente(f, d, sobrescrever = true) {
+  const por = (campo, valor) => { if (f[campo] && valor != null && (sobrescrever || !f[campo].value)) f[campo].value = valor; };
+  por("nome", d.nome); por("email", d.email); por("ie", d.ie); por("telefone", d.telefone);
+  if (d.cep) {
+    for (const k of ["cep", "logradouro", "numero", "complemento", "bairro", "municipio_ibge", "uf"]) por(k, d[k] || "");
+    if (f.cidade) f.cidade.value = d.municipio ? `${d.municipio}/${d.uf}` : "";
+    if (f.municipio) f.municipio.value = d.municipio || "";
+    if (f === $("#f-emitir")) $("#end-tomador").open = true;
+  }
+}
+async function aoDocumento(f, campo, saida) {
+  const doc = soDigitos(f[campo].value);
+  if (![11, 14].includes(doc.length) || f[campo].dataset.ultimo === doc) return;
+  f[campo].dataset.ultimo = doc;
+  const salvo = CLIENTES.find((c) => c.documento === doc);
+  if (salvo) { preencherCliente(f, salvo); saida.textContent = `Cliente salvo: ${salvo.nome}. Confira os dados.`; return; }
+  if (doc.length === 11) { saida.textContent = "CPF novo: preencha nome e endereço. Depois da nota ele fica salvo."; return; }
+  saida.textContent = "Buscando o CNPJ na Receita…";
+  try {
+    const d = await api("GET", `/conta/cnpj/${doc}`);
+    preencherCliente(f, d, false);
+    if (d.cep && !d.municipio_ibge && f.cep) f.cep.dispatchEvent(new Event("blur"));
+    saida.textContent = `${d.nome}${d.situacao && d.situacao !== "ATIVA" ? ` · situação na Receita: ${d.situacao}` : ""}. Dados da Receita: confira antes de emitir.`;
+  } catch (err) { saida.textContent = `${err.message}.`; }
+}
+$("#f-emitir").doc.addEventListener("change", () => aoDocumento($("#f-emitir"), "doc", $("#r-cliente")));
+fNfe.documento.addEventListener("change", () => aoDocumento(fNfe, "documento", $("#r-nfe-cliente")));
+
+const fCli = $("#f-cliente");
+function editarCliente(c) {
+  limparFormCliente(); fCli.documento.dataset.ultimo = c.documento;
+  fCli.documento.value = fmtDoc(c.documento); fCli.documento.readOnly = true;
+  preencherCliente(fCli, c);
+  $("#cliente-form-titulo").textContent = `Editar ${c.nome}`; $("#cliente-cancelar").hidden = false;
+  $("#cliente-form-caixa").open = true; fCli.scrollIntoView({ behavior: "smooth", block: "center" }); fCli.nome.focus({ preventScroll: true });
+}
+function limparFormCliente() {
+  fCli.reset(); fCli.documento.readOnly = false; delete fCli.documento.dataset.ultimo;
+  fCli.municipio_ibge.value = ""; fCli.uf.value = "";  // reset() não limpa input oculto
+  $("#cliente-form-titulo").textContent = "Cadastrar cliente"; $("#cliente-cancelar").hidden = true;
+}
+$("#cliente-cancelar").onclick = () => { limparFormCliente(); $("#r-cliente-form").textContent = ""; };
+fCli.documento.addEventListener("change", () => aoDocumento(fCli, "documento", $("#r-cliente-form")));
+fCli.cep.addEventListener("blur", () => cepPara(fCli, $("#r-cliente-form")));
+fCli.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const dados = Object.fromEntries(["documento", "nome", "email", "telefone", "ie", "cep", "logradouro", "numero", "complemento",
+    "bairro", "municipio", "municipio_ibge", "uf"].map((k) => [k, fCli[k].value.trim()]));
+  try {
+    const c = await api("PUT", "/conta/clientes", dados);
+    $("#r-cliente-form").textContent = `${c.nome} salvo.`;
+    limparFormCliente(); carregarClientes();
+  } catch (err) { $("#r-cliente-form").textContent = err.message; }
 };
 
 carregar();

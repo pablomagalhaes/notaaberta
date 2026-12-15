@@ -361,7 +361,10 @@ def test_sem_nbs_nao_ha_como_classificar_e_a_nota_sai_como_antes(amb):
 
 def test_retencoes_em_reais_viram_tribfed_e_iss_retido_na_dps(amb):
     SefinFalsa.roteiro = [ok()]
-    n = _emitir(amb, PEDIDO | {"retencoes": {"iss_retido": True, "aliquota_iss": "2", "irrf": "22,50", "csll": "15.00"}})
+    tomador = PEDIDO["tomador"] | {"cep": "28025496", "municipio_ibge": "3301009", "logradouro": "Rua José Alves de Azevedo",
+                                   "numero": "233", "bairro": "Parque Rosário"}  # E0237: ISS retido exige o endereço
+    n = _emitir(amb, PEDIDO | {"tomador": tomador,
+                               "retencoes": {"iss_retido": True, "aliquota_iss": "2", "irrf": "22,50", "csll": "15.00"}})
     xml = SefinFalsa.enviadas[0]
     assert "<tpRetISSQN>2</tpRetISSQN><pAliq>2.00</pAliq>" in xml and "<vRetIRRF>22.50</vRetIRRF><vRetCSLL>15.00</vRetCSLL>" in xml
     assert n["servico"]["retencoes"]["irrf"] == 2250  # o Repetir do painel refaz com as mesmas retenções
@@ -525,3 +528,10 @@ def test_e0116_aponta_dados_fiscais_e_no_teste_sugere_emitir_com_valor_fiscal():
 
 def test_e0120_manda_apagar_a_inscricao_municipal():
     assert "Apague" in emissor.explicar({"codigo": "E0120", "mensagem": "x"}, True)["dica"]
+
+
+def test_iss_retido_sem_endereco_do_tomador_nem_chega_ao_governo_E0237(amb):
+    SefinFalsa.roteiro = [ok()]
+    n = _emitir(amb, PEDIDO | {"retencoes": {"iss_retido": True, "aliquota_iss": "2.01"}})
+    assert n["status"] == "recusada" and n["erros"][0]["codigo"] == "entrada"
+    assert "endereço do tomador" in n["erros"][0]["mensagem"] and SefinFalsa.enviadas == []

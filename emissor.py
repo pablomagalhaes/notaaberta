@@ -54,6 +54,8 @@ DICAS = {
 
 DICAS["E0234"] = {k: "Preencha o endereço do tomador (abra \"Endereço do tomador\" no formulário: CEP, número e bairro). "
                       "Para este tipo de serviço o governo exige o endereço de quem recebe a nota." for k in (False, True)}
+DICAS["E0237"] = {k: "Com ISS retido pelo tomador, o endereço dele é obrigatório. Clique em Repetir, abra \"Endereço do "
+                      "cliente\" e preencha o CEP (rua e município vêm sozinhos), o número e o bairro." for k in (False, True)}
 
 # E0116/E0120 (22/11, Rony em SP e uma empresa de BH): a prefeitura cadastra no CNC nacional se a IM é obrigatória e
 # qual é. A Nota Aberta manda a IM da empresa em <prest><IM> (conferido montando a DPS no pod); o governo compara com o
@@ -365,6 +367,8 @@ class Emissor:
             perguntar.append({"campo": "tomador", "mensagem": "nota sem tomador identificado; para empresa ou prefeitura, "
                                                               "informe CPF/CNPJ e nome"})
         ret = p.get("retencoes") if isinstance(p.get("retencoes"), dict) else {}
+        if ret.get("iss_retido") and not (isinstance(t, dict) and str(t.get("cep") or "").strip()):
+            falta("tomador.cep", "com ISS retido pelo tomador, o endereço do tomador é obrigatório (CEP, número e bairro)")
         if ret.get("iss_retido") and emp["regime"] == "simples" and not str(ret.get("aliquota_iss") or "").strip():
             falta("retencoes.aliquota_iss", "ISS retido de ME/EPP do Simples exige a alíquota do ISS (mínimo 1,8%)")
         if emp["regime"] == "simples" and not str(p.get("aliquota_simples") or "").strip():

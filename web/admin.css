@@ -166,3 +166,9 @@ body.painel:not([data-aba="emitir"]) #ambiente { display: none !important; }
 .titulo-linha select { width: auto; }
 #f-chave input[name="nome"] { flex: 1 1 260px; width: auto; }
 #f-chave select { width: auto; }
+.titulo-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.titulo-linha h2 { margin: 0; }
+#clientes-busca { width: min(320px, 100%); }
+#clientes-tabela { margin-top: 8px; }
+.acoes-linha { white-space: nowrap; text-align: right; }
+.r-cliente { margin-top: 0; }

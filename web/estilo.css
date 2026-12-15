@@ -46,13 +46,13 @@ button:disabled { opacity: .6; cursor: progress; }
 .rtc { border: 1px solid var(--borda); border-left: 4px solid var(--marca); border-radius: 10px; padding: 12px 14px; }
 .rtc p { margin: 0 0 6px; }
 .rtc-titulo { font-size: .9rem; }
-.rtc-previa { font-variant-numeric: tabular-nums; }
+.rtc-previa { }
 .opcao-linha { flex-direction: row; align-items: center; gap: 8px; font-size: .9rem; cursor: pointer; align-self: end; padding-bottom: 10px; }
 .opcao-linha input { width: auto; flex: none; margin: 0; padding: 0; min-height: 0; accent-color: var(--marca); }
 .rtc .opcao-linha { padding-bottom: 0; }
 /* `label { display: flex }` venceria o atributo hidden (o seletor de classificação aparecia vazio). */
 [hidden] { display: none !important; }
-.tributos { display: block; color: var(--suave); font-size: .8rem; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tributos { display: block; color: var(--suave); font-size: .8rem; margin-top: 2px; }
 .itens-nfe { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: .9rem; }
 /* Larguras fixas: com a tabela automática o CSOSN ficava cortado ("10:") ao lado da descrição. */
 @media (min-width: 721px) {
@@ -79,7 +79,10 @@ button:disabled { opacity: .6; cursor: progress; }
 .totais .destaque { background: var(--marca); color: var(--marca-texto); }
 .totais .destaque span { color: inherit; opacity: .85; }
 .res-item { border-top: 1px solid var(--borda); padding-top: 14px; margin-top: 14px; }
-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; }
+/* Algarismos tabulares só nas colunas de número: herdados pelo texto da célula, deixavam ponto e vírgula com a largura
+   de um dígito ("governo . Se"). */
+td.num, th.num { font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--borda); font-size: .92rem; }
 .num { text-align: right; }
 .estado { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--marca-claro); color: var(--marca); }

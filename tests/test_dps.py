@@ -180,10 +180,15 @@ def test_classificacao_mal_formada_e_recusada_antes_de_ir_ao_governo():
         _montar(ibscbs=dps.IbsCbs(cst="0", cclass_trib="000001", cind_op="100301"))
 
 
+# Com ISS retido o governo exige o endereço do tomador (E0237).
+T_END = dps.Tomador("11.222.333/0001-81", "Cliente Ltda", cep="88010000", municipio_ibge="4205407",
+                    logradouro="Rua A", numero="10", bairro="Centro")
+
+
 def test_iss_retido_e_retencoes_federais_vao_na_ordem_do_xsd():
     r = dps.Retencoes(iss_retido=True, aliquota_iss="2", irrf=2250, csll=1500, inss=16500, pis=975, cofins=4500,
                       pis_cofins_retidos=True)
-    _, xml = _montar(producao=True, retencoes=r, ibscbs=G)
+    _, xml = _montar(producao=True, retencoes=r, ibscbs=G, tomador=T_END)
     trib = lxml.fromstring(xml.encode()).find("n:infDPS/n:valores/n:trib", NFSE)
     mun = trib.find("n:tribMun", NFSE)
     assert (mun.findtext("n:tpRetISSQN", namespaces=NFSE), mun.findtext("n:pAliq", namespaces=NFSE)) == ("2", "2.00")
@@ -199,7 +204,7 @@ def test_iss_retido_e_retencoes_federais_vao_na_ordem_do_xsd():
 
 def test_iss_retido_de_me_epp_sem_aliquota_e_recusado_como_a_sefin_faria_com_e0621():
     with pytest.raises(dps.DpsInvalida, match="alíquota"):
-        _montar(retencoes=dps.Retencoes(iss_retido=True))
+        _montar(retencoes=dps.Retencoes(iss_retido=True), tomador=T_END)
 
 
 def test_retencoes_que_comem_o_valor_inteiro_sao_recusadas():
@@ -268,3 +273,8 @@ def test_descricao_com_varias_linhas_vai_inteira_e_sem_cr():
     _, xml = _montar(descricao="Lavagem a seco  \r\n\r\nContrato: 3434687/2025\r\nPedido: 148271 \n")
     texto = lxml.fromstring(xml.encode() if isinstance(xml, str) else xml).find(".//{*}xDescServ").text
     assert texto == "Lavagem a seco\n\nContrato: 3434687/2025\nPedido: 148271"
+
+
+def test_iss_retido_sem_endereco_do_tomador_e_recusado_antes_do_governo_E0237():
+    with pytest.raises(dps.DpsInvalida, match="endereço do tomador"):
+        _montar(retencoes=dps.Retencoes(iss_retido=True, aliquota_iss="2.00"))

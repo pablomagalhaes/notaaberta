@@ -208,6 +208,11 @@ def montar(*, producao: bool, prestador: Prestador, serie: str, numero: int, emi
         raise DpsInvalida("descreva o serviço")
     if not re.fullmatch(r"\d{1,5}", serie) or not (1 <= numero <= 999_999_999_999_999):
         raise DpsInvalida("série tem até 5 dígitos e número de 1 a 15 dígitos")
+    # E0237: com ISS retido pelo tomador o governo exige o endereço dele (salvo quando o emitente é o próprio tomador,
+    # caso que aqui não existe: quem emite é sempre o prestador). Recusa antes de gastar o número da DPS.
+    if retencoes and retencoes.iss_retido and not (tomador and tomador.cep):
+        raise DpsInvalida("com ISS retido pelo tomador, o endereço do tomador é obrigatório: abra \"Endereço do cliente\" "
+                          "e preencha CEP, número e bairro")
     me_epp = prestador.regime == "simples"
     if prestador.regime_especial not in REG_ESP_TRIB:
         raise DpsInvalida("regime especial de tributação fora do leiaute (0 a 6 ou 9)")

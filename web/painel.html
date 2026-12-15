@@ -17,6 +17,7 @@
     <a href="#emitir" data-ir="emitir"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 11v6M9 14h6"/></svg><span>Emitir nota</span></a>
     <a href="#notas" data-ir="notas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Notas emitidas</span></a>
     <a href="#empresas" data-ir="empresas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-2v18M12 7l8 2v12M4 21h16M8 8h0M8 12h0M8 16h0M16 12h0M16 16h0"/></svg><span>Empresas</span></a>
+    <a href="#clientes" data-ir="clientes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg><span>Clientes</span></a>
     <p class="menu-grupo">Ferramentas</p>
     <a href="/calculadora.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h0M12 11h0M16 11h0M8 15h0M12 15h0M16 15h0M8 18h4"/></svg><span>Calculadora</span></a>
     <a href="#integracao" data-ir="integracao"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/></svg><span>Integração (API)</span></a>
@@ -93,9 +94,11 @@
       <form id="f-emitir" class="grade3">
         <label class="escondido">Empresa <select name="empresa" required></select></label>
         <h3 class="largo3 etapa">Para quem é a nota</h3>
-        <label>CPF ou CNPJ do cliente <input name="doc" inputmode="numeric" placeholder="vazio = cliente não identificado"></label>
+        <label>CPF ou CNPJ do cliente <input name="doc" inputmode="numeric" placeholder="digite ou escolha um salvo" list="clientes-salvos" autocomplete="off"></label>
         <label>Nome do cliente <input name="nome"></label>
         <label>E-mail do cliente <input name="email" type="email" placeholder="opcional"></label>
+        <p class="dica largo3 r-cliente" id="r-cliente">Cliente já salvo preenche tudo sozinho. CNPJ novo: buscamos razão social e endereço na Receita.</p>
+        <datalist id="clientes-salvos"></datalist>
         <details class="largo3" id="end-tomador"><summary>Endereço do cliente (opcional)</summary>
           <div class="grade3">
             <label>CEP <input name="cep" inputmode="numeric" placeholder="88000-000" autocomplete="off"></label>
@@ -177,7 +180,8 @@
       <p class="faixa" id="nfe-falta-cadastro" hidden>Antes da primeira NF-e, preencha o cadastro acima (uma vez só): a SEFAZ exige a inscrição estadual e o endereço da empresa.</p>
       <form id="f-nfe" class="grade3">
         <h3 class="largo3 etapa">Para quem é a nota</h3>
-        <label>CPF/CNPJ do destinatário <input name="documento" inputmode="numeric" required></label>
+        <label>CPF/CNPJ do destinatário <input name="documento" inputmode="numeric" required list="clientes-salvos" autocomplete="off"
+          placeholder="digite ou escolha um salvo"></label>
         <label>Nome do destinatário <input name="nome" maxlength="60" required></label>
         <label>IE do destinatário (vazio = não contribuinte) <input name="ie" inputmode="numeric"></label>
         <label>E-mail (opcional) <input name="email" type="email"></label>
@@ -188,6 +192,7 @@
         <label>Bairro <input name="bairro" maxlength="60" required></label>
         <label>Município <input name="municipio" readonly tabindex="-1" placeholder="sai do CEP"><input name="municipio_ibge" type="hidden"><input name="uf" type="hidden"></label>
         <p class="dica largo3" id="r-nfe-cep"></p>
+        <p class="dica largo3 r-cliente" id="r-nfe-cliente"></p>
         <h3 class="largo3 etapa">Produtos</h3>
         <div class="largo3">
           <table class="itens-nfe"><thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th class="num">Qtd.</th><th class="num">Valor un. (R$)</th><th id="th-trib">CSOSN</th><th></th></tr></thead>
@@ -210,6 +215,33 @@
         </fieldset>
         <div class="largo3 acoes"><button type="submit" id="b-nfe">Emitir NF-e de teste</button><span class="dica" id="r-nfe"></span></div>
       </form>
+    </section>
+
+    <section class="cartao" id="clientes-cartao" data-aba="clientes">
+      <div class="titulo-linha"><h2>Clientes salvos</h2>
+        <input type="search" id="clientes-busca" placeholder="Buscar por nome, CNPJ ou cidade" aria-label="Buscar cliente"></div>
+      <p class="dica">Cada nota emitida guarda o cliente aqui. No formulário, digite o CPF/CNPJ ou escolha na lista e o resto se preenche.</p>
+      <div class="rolar"><table class="tabela" id="clientes-tabela"><thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Cidade</th><th>E-mail</th><th></th></tr></thead><tbody></tbody></table></div>
+      <p class="dica" id="clientes-vazio" hidden>Nenhum cliente salvo ainda. Emita uma nota ou cadastre abaixo.</p>
+      <details id="cliente-form-caixa"><summary id="cliente-form-titulo">Cadastrar cliente</summary>
+        <form id="f-cliente" class="grade3">
+          <label>CPF ou CNPJ <input name="documento" inputmode="numeric" required>
+            <small class="dica dica-campo">CNPJ busca os dados na Receita ao sair do campo.</small></label>
+          <label class="largo">Nome ou razão social <input name="nome" maxlength="150" required></label>
+          <label>E-mail <input name="email" type="email" maxlength="80"></label>
+          <label>Telefone <input name="telefone" inputmode="tel" maxlength="20"></label>
+          <label>Inscrição estadual (NF-e) <input name="ie" inputmode="numeric" maxlength="14" placeholder="vazio = não contribuinte"></label>
+          <label>CEP <input name="cep" inputmode="numeric" maxlength="9"></label>
+          <label class="largo">Logradouro <input name="logradouro" maxlength="255"></label>
+          <label>Número <input name="numero" maxlength="60" placeholder="S/N"></label>
+          <label>Complemento <input name="complemento" maxlength="156"></label>
+          <label>Bairro <input name="bairro" maxlength="60"></label>
+          <label>Município <input name="municipio" readonly tabindex="-1" placeholder="sai do CEP"><input name="municipio_ibge" type="hidden"><input name="uf" type="hidden"></label>
+          <p class="dica largo3" id="r-cliente-form" role="status"></p>
+          <div class="largo3 acoes"><button type="submit">Salvar cliente</button>
+            <button type="button" class="secundario" id="cliente-cancelar" hidden>Cancelar edição</button></div>
+        </form>
+      </details>
     </section>
 
     <section class="cartao" id="empresas-cartao" data-aba="empresas">
