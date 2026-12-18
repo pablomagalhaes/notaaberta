@@ -14,12 +14,33 @@ import json
 
 import mcp
 
+# Cadastro de cada empresa, uma vez, por tipo de nota: (nota, o que é preciso, rota que grava). A página e o llms.txt
+# mostram a mesma tabela; GET .../situacao diz, para uma empresa, o que ainda falta.
+CADASTRO_DOC = [
+    ("NFS-e (serviço)", "Empresa (`cnpj`, `razao`, `municipio_ibge`, `regime`) e o certificado A1. Opcionais: "
+     "`inscricao_municipal` (se a prefeitura pede) e `regime_especial`.",
+     "POST /conta/empresas · POST .../certificado · PATCH /conta/empresas/{empresa_id}"),
+    ("NF-e (produto)", "Tudo da NFS-e e mais: `ie` (inscrição estadual, só números), endereço da empresa (`cep`, "
+     "`logradouro`, `numero`, `bairro`, `municipio`; `complemento` opcional) e as séries (`serie_teste`, "
+     "`serie_producao`, padrão 1). Quem já emite em outro sistema informa `proximo_producao` para continuar a numeração.",
+     "PUT /conta/empresas/{empresa_id}/nfe/cadastro"),
+    ("NFC-e (cupom)", "Tudo da NF-e (mesma IE e endereço) e mais: série própria e o CSC de cada ambiente, gerado no site da "
+     "SEFAZ do estado: `csc_id_teste` + `csc_teste` e `csc_id_producao` + `csc_producao`. O CSC fica cifrado e não volta "
+     "na resposta.", "PUT /conta/empresas/{empresa_id}/nfce/cadastro"),
+]
+ERRO_CADASTRO = ('{"erro": {"codigo": "cadastro_nfe_incompleto", "mensagem": "complete o cadastro da empresa antes da '
+                 'primeira nota: falta ie, cep", "faltando": ["ie", "cep"], "completar": {"metodo": "PUT", "rota": '
+                 '"/conta/empresas/emp_.../nfe/cadastro"}}}')
+
 # (método, caminho, o que faz). Toda rota aceita `Authorization: Bearer na_...` (chave criada no painel).
 ROTAS = [
     ("GET", "/conta/eu", "Sua conta: empresas, plano e chaves de API."),
     ("POST", "/conta/empresas", ("Cadastra uma empresa: cnpj, razao, municipio_ibge, regime (simples, mei ou normal), "
                                  "inscricao_municipal e regime_especial (opcionais).")),
     ("PATCH", "/conta/empresas/{empresa_id}", "Edita inscricao_municipal e regime_especial da empresa."),
+    ("GET", "/conta/empresas/{empresa_id}/situacao", (
+        "O que falta para emitir cada tipo de nota desta empresa: `nfse`, `nfe` e `nfce`, cada um com `pronto`, "
+        "`faltando` (nomes dos campos) e `completar` (método e rota que grava o que falta). Chame antes da primeira nota.")),
     ("POST", "/conta/empresas/{empresa_id}/certificado", "Sobe o certificado A1: pfx_base64 e senha. Fica cifrado."),
     ("DELETE", "/conta/empresas/{empresa_id}/certificado", "Apaga o certificado do cofre."),
     ("POST", "/conta/empresas/{empresa_id}/notas/conferir", ("Confere a NFS-e sem emitir: devolve pronto, "
@@ -130,6 +151,12 @@ def _config_json(base: str) -> str:
                       indent=2, ensure_ascii=False)
 
 
+def _codigo(texto: str) -> str:
+    """`assim` vira <code>assim</code> (o resto escapado): a tabela de cadastro tem nomes de campo no meio da frase."""
+    partes = texto.split("`")
+    return "".join(f"<code>{html.escape(p)}</code>" if i % 2 else html.escape(p) for i, p in enumerate(partes))
+
+
 def markdown(base: str) -> str:
     """/llms.txt: a mesma documentação em texto, para agentes de IA lerem."""
     linhas = [
@@ -149,6 +176,11 @@ def markdown(base: str) -> str:
             linhas.append(f"  - `{nome}`{' (obrigatório)' if obrig else ''}: {desc}")
     linhas += ["", "## API REST (conta)", "", ("Autenticação: `Authorization: Bearer na_...`. Erro: "
                "`{\"erro\": {\"codigo\": ..., \"mensagem\": ...}}`. Nota recusada traz `erros` com `mensagem` e `dica`."), ""]
+    linhas += ["### Cadastro de cada empresa (uma vez, antes da primeira nota)", ""]
+    linhas += [f"- **{n}**: {o} Rota: `{r}`." for n, o, r in CADASTRO_DOC]
+    linhas += ["", ("Emitir sem o cadastro completo dá 409 com o que falta e a rota que completa (o código é "
+                    "`cadastro_nfe_incompleto` ou `csc_faltando`):"), "", "```json", ERRO_CADASTRO, "```", "",
+               "### Rotas", ""]
     linhas += [f"- `{m} {c}`: {d}" for m, c, d in ROTAS]
     linhas += ["", "## Webhook", "",
                f"Eventos: {EVENTOS_DOC}. POST JSON `{{\"id\", \"evento\", \"criado\", \"dados\": {{\"empresa_id\", \"nota\"}}}}`.",
@@ -236,6 +268,15 @@ def pagina(base: str) -> str:
   <p>Base <code>{e(base)}</code>. Corpo e resposta em JSON. Erro vem como
   <code>{{"erro": {{"codigo": "...", "mensagem": "..."}}}}</code>; nota recusada traz <code>erros</code> com
   <code>mensagem</code> (o que aconteceu) e <code>dica</code> (o que fazer).</p>
+  <h3 id="cadastro">Cadastro de cada empresa (uma vez)</h3>
+  <p>Cada tipo de nota pede um pouco mais da empresa. Faça uma vez, pelo painel (Empresas) ou pela API. Para saber o que
+  falta numa empresa: <code>GET /conta/empresas/{{empresa_id}}/situacao</code>.</p>
+  <div class="rolar"><table><thead><tr><th>Nota</th><th>O que é preciso</th><th>Rota que grava</th></tr></thead><tbody>
+  {"".join(f"<tr><td>{e(n)}</td><td>{_codigo(o)}</td><td><code>{e(r)}</code></td></tr>" for n, o, r in CADASTRO_DOC)}
+  </tbody></table></div>
+  <p>Emitir sem o cadastro completo responde <strong>409</strong> dizendo o que falta e qual rota completa
+  (<code>cadastro_nfe_incompleto</code> ou <code>csc_faltando</code>):</p>
+  <pre><code>{e(ERRO_CADASTRO)}</code></pre>
   <h3>Conferir antes de emitir</h3>
   <pre><code>{e(curl_conferir)}</code></pre>
   <h3>Emitir</h3>

@@ -154,9 +154,13 @@ def test_teste_emite_sem_csc_com_qrcode_v3(amb):
 def test_producao_sem_csc_vira_recusa_explicada_e_devolve_o_numero(amb):
     _, em, u, e = amb
     em.salvar_cadastro(u, e, CADASTRO)
-    n = em.emitir(u, e, PEDIDO | {"ambiente": "producao"}, limite_mes=None, mestra=MESTRA)
-    assert n["status"] == "recusada" and "CSC" in n["erros"][0]["mensagem"] and SefazFalsa.enviadas == []
-    assert em.cadastro(u, e)["proximo_producao"] == 1
+    with pytest.raises(contas.Erro) as erro:
+        em.emitir(u, e, PEDIDO | {"ambiente": "producao"}, limite_mes=None, mestra=MESTRA)
+    # 409 antes de criar nota: diz o que falta e onde gravar (integração por API sabe o que pedir ao cliente)
+    assert erro.value.status == 409 and erro.value.codigo == "csc_faltando" and "CSC" in erro.value.mensagem
+    assert erro.value.detalhes["faltando"] == ["csc_id_producao", "csc_producao"]
+    assert erro.value.detalhes["completar"]["rota"].endswith("/nfce/cadastro")
+    assert SefazFalsa.enviadas == [] and em.cadastro(u, e)["proximo_producao"] == 1 and em.notas(u, e) == []
 
 
 def test_nfce_nao_tem_carta_de_correcao(amb):

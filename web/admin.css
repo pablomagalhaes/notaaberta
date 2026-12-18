@@ -172,3 +172,23 @@ body.painel:not([data-aba="emitir"]) #ambiente { display: none !important; }
 #clientes-tabela { margin-top: 8px; }
 .acoes-linha { white-space: nowrap; text-align: right; }
 .r-cliente { margin-top: 0; }
+/* Empresas: situação do cadastro e blocos de NF-e/NFC-e */
+.e-status { list-style: none; margin: 10px 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.e-status li { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; padding: 4px 10px; border-radius: 999px;
+  background: var(--fundo); border: 1px solid var(--borda); }
+.e-status li.ok { background: #e7f5ee; border-color: #bfe3cf; color: #145c3a; }
+.e-status li.falta { background: var(--aviso-fundo); border-color: #f0d79a; color: var(--aviso); }
+.e-status li.acao { padding: 0; border: 0; background: none; }
+.marca-st { font-weight: 700; }
+.bloco-cad { border: 1px solid var(--borda); border-radius: 12px; padding: 0 16px; margin-top: 12px; }
+.bloco-cad > summary { padding: 14px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.bloco-cad[open] > summary { border-bottom: 1px solid var(--borda); margin-bottom: 14px; }
+.bloco-cad > form { padding-bottom: 16px; }
+.cad-titulo { font-weight: 600; color: var(--texto); }
+.cad-estado { font-size: .85rem; font-weight: 500; padding: 2px 10px; border-radius: 999px; background: var(--fundo); color: var(--suave); }
+.cad-estado.ok { background: #e7f5ee; color: #145c3a; }
+.cad-estado.falta { background: var(--aviso-fundo); color: var(--aviso); }
+.bloco-cad > summary { list-style: none; cursor: pointer; }
+.bloco-cad > summary::-webkit-details-marker { display: none; }
+.bloco-cad > summary::before { content: "▸"; color: var(--marca); width: 12px; }
+.bloco-cad[open] > summary::before { content: "▾"; }

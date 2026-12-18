@@ -106,9 +106,11 @@ def validar_senha(senha: str) -> str:
 
 
 class Erro(Exception):
-    def __init__(self, status: int, codigo: str, mensagem: str):
+    def __init__(self, status: int, codigo: str, mensagem: str, detalhes: dict | None = None):
         super().__init__(mensagem)
         self.status, self.codigo, self.mensagem = status, codigo, mensagem
+        # Campos a mais no corpo do erro, para quem integra por API (ex.: o que falta e qual rota completa).
+        self.detalhes = detalhes or {}
 
 
 def _agora() -> str:

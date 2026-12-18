@@ -159,25 +159,8 @@
       <h2>Nota de produto (NF-e)</h2>
       <p class="dica">Venda de mercadoria, modelo 55, direto na SEFAZ do estado da empresa. Simples Nacional, MEI e regime normal (Lucro Presumido e Real; a tributação de cada item é a que o contador definir).</p>
       <label class="escondido">Empresa <select name="empresa" id="nfe-empresa"></select></label>
-      <details id="nfe-cadastro-caixa"><summary id="nfe-cadastro-resumo">Cadastro da NF-e da empresa</summary>
-        <form id="f-nfe-cadastro" class="grade3">
-          <label>Inscrição estadual <input name="ie" inputmode="numeric" required></label>
-          <label>Nome fantasia (opcional) <input name="fantasia" maxlength="60"></label>
-          <label>Telefone (opcional) <input name="telefone" inputmode="tel"></label>
-          <label>CEP <input name="cep" inputmode="numeric" required></label>
-          <label class="largo">Logradouro <input name="logradouro" maxlength="60" required></label>
-          <label>Número <input name="numero" maxlength="60" required placeholder="S/N"></label>
-          <label>Complemento <input name="complemento" maxlength="60"></label>
-          <label>Bairro <input name="bairro" maxlength="60" required></label>
-          <label>Município <input name="municipio" maxlength="60" required></label>
-          <label>Série de teste <input name="serie_teste" inputmode="numeric" placeholder="1"></label>
-          <label>Série com valor fiscal <input name="serie_producao" inputmode="numeric" placeholder="1"></label>
-          <label>Próximo número (valor fiscal) <input name="proximo_producao" inputmode="numeric"></label>
-          <p class="dica largo3">Já emite NF-e em outro sistema? Use outra série ou continue a numeração de lá no "próximo número" (ele só sobe).</p>
-          <div class="largo3 acoes"><button type="submit" class="secundario">Salvar cadastro</button><span class="dica" id="r-nfe-cadastro"></span></div>
-        </form>
-      </details>
-      <p class="faixa" id="nfe-falta-cadastro" hidden>Antes da primeira NF-e, preencha o cadastro acima (uma vez só): a SEFAZ exige a inscrição estadual e o endereço da empresa.</p>
+      <p class="faixa" id="nfe-falta-cadastro" hidden>Antes da primeira NF-e, complete o cadastro da empresa (uma vez só): inscrição estadual, endereço e série.
+        <a href="#empresas" class="ir-cad-produto">Completar em Empresas</a></p>
       <form id="f-nfe" class="grade3">
         <h3 class="largo3 etapa">Para quem é a nota</h3>
         <label>CPF/CNPJ do destinatário <input name="documento" inputmode="numeric" required list="clientes-salvos" autocomplete="off"
@@ -260,6 +243,51 @@
           <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal (Lucro Presumido ou Real)</option></select>
             <small class="dica dica-campo">Na dúvida, pergunte ao contador.</small></label>
           <div class="largo3 acoes"><button type="submit">Adicionar</button><span class="dica" id="r-empresa"></span></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="cartao" id="cadastro-produto" data-aba="empresas">
+      <h2>Nota de produto: <span id="cad-empresa-nome"></span></h2>
+      <p class="dica">Só para quem vende mercadoria (NF-e) ou emite cupom no balcão (NFC-e). Quem só presta serviço pode pular.
+        Vale para a empresa escolhida no alto da tela.</p>
+      <details id="nfe-cadastro-caixa" class="bloco-cad"><summary><span class="cad-titulo">NF-e · venda de mercadoria</span> <span class="cad-estado" id="nfe-cadastro-resumo"></span></summary>
+        <form id="f-nfe-cadastro" class="grade3">
+          <p class="dica largo3">A SEFAZ exige a inscrição estadual e o endereço da empresa. A NFC-e usa estes mesmos dados.</p>
+          <label>Inscrição estadual <input name="ie" inputmode="numeric" required></label>
+          <label>Nome fantasia (opcional) <input name="fantasia" maxlength="60"></label>
+          <label>Telefone (opcional) <input name="telefone" inputmode="tel"></label>
+          <label>CEP <input name="cep" inputmode="numeric" required></label>
+          <label class="largo">Logradouro <input name="logradouro" maxlength="60" required></label>
+          <label>Número <input name="numero" maxlength="60" required placeholder="S/N"></label>
+          <label>Complemento <input name="complemento" maxlength="60"></label>
+          <label>Bairro <input name="bairro" maxlength="60" required></label>
+          <label>Município <input name="municipio" maxlength="60" required></label>
+          <label>Série de teste <input name="serie_teste" inputmode="numeric" placeholder="1"></label>
+          <label>Série com valor fiscal <input name="serie_producao" inputmode="numeric" placeholder="1"></label>
+          <label>Próximo número (valor fiscal) <input name="proximo_producao" inputmode="numeric"></label>
+          <p class="dica largo3">Já emite NF-e em outro sistema? Use outra série ou continue a numeração de lá no "próximo número" (ele só sobe).</p>
+          <div class="largo3 acoes"><button type="submit" class="secundario">Salvar cadastro</button><span class="dica" id="r-nfe-cadastro"></span></div>
+        </form>
+      </details>
+      <details id="nfce-cadastro-caixa" class="bloco-cad"><summary><span class="cad-titulo">NFC-e · cupom no balcão</span> <span class="cad-estado" id="nfce-cadastro-resumo"></span></summary>
+        <form id="f-nfce-cadastro" class="grade3">
+          <p class="dica largo3">Usa a mesma inscrição estadual e o mesmo endereço da NF-e (preencha aquele primeiro). Acrescenta a série
+            própria e o <strong>CSC</strong>, o código de segurança que a SEFAZ do seu estado gera no site dela (no RJ, em
+            "Gerenciar CSC" do portal da NFC-e). Há um CSC para teste e outro para valor fiscal.</p>
+          <label>Série de teste <input name="serie_teste" inputmode="numeric" placeholder="1"></label>
+          <label>Série com valor fiscal <input name="serie_producao" inputmode="numeric" placeholder="1"></label>
+          <label>Próximo número (valor fiscal) <input name="proximo_producao" inputmode="numeric"></label>
+          <h4 class="largo3 sub-empresa">CSC de teste (homologação) <span class="dica" id="csc-teste-estado"></span></h4>
+          <label>ID do CSC <input name="csc_id_teste" inputmode="numeric" maxlength="6" placeholder="000001"></label>
+          <label class="largo">Código CSC <input name="csc_teste" type="password" autocomplete="off" maxlength="36"
+            placeholder="16 a 36 letras e números"></label>
+          <h4 class="largo3 sub-empresa">CSC de valor fiscal (produção) <span class="dica" id="csc-producao-estado"></span></h4>
+          <label>ID do CSC <input name="csc_id_producao" inputmode="numeric" maxlength="6" placeholder="000001"></label>
+          <label class="largo">Código CSC <input name="csc_producao" type="password" autocomplete="off" maxlength="36"
+            placeholder="16 a 36 letras e números"></label>
+          <p class="dica largo3">O CSC fica guardado cifrado, como o certificado, e nunca volta para a tela. Para trocar, digite o novo.</p>
+          <div class="largo3 acoes"><button type="submit" class="secundario">Salvar NFC-e</button><span class="dica" id="r-nfce-cadastro" role="status"></span></div>
         </form>
       </details>
     </section>
@@ -348,6 +376,7 @@
   <article class="empresa">
     <h3 class="e-nome"></h3>
     <p class="dica e-info"></p>
+    <ul class="e-status" aria-label="Situação do cadastro"></ul>
     <h4 class="sub-empresa">Certificado digital A1</h4>
     <form class="f-cert acoes">
       <label>Certificado A1 (.pfx) <input type="file" name="pfx" accept=".pfx,.p12" required></label>

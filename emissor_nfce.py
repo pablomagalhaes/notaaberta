@@ -126,6 +126,15 @@ class EmissorNfce(EmissorNfe):
             cad["_csc"][bool(r[0])] = (r[1], codigo)
         return cad
 
+    def _conferir_cadastro(self, cad: dict, producao: bool, empresa_id: str) -> None:
+        amb = "producao" if producao else "teste"
+        if amb in (cad.get("csc_faltando") or []):
+            raise Erro(409, "csc_faltando",
+                       f"a SEFAZ-{cad['uf']} pede o CSC para a NFC-e {'com valor fiscal' if producao else 'de teste'}: "
+                       "gere no site da SEFAZ e grave no cadastro da NFC-e",
+                       {"faltando": [f"csc_id_{amb}", f"csc_{amb}"],
+                        "completar": {"metodo": "PUT", "rota": f"/conta/empresas/{empresa_id}/nfce/cadastro"}})
+
     def _completar(self, venda: nfe.Venda, cad: dict) -> nfe.Venda:
         venda.csc_id, venda.csc = (cad.get("_csc") or {}).get(venda.producao, ("", ""))
         return venda

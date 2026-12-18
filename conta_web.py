@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import datetime as dt
 import json
 import os
 import re
@@ -185,7 +186,7 @@ class Conta:
         try:
             r = self._rotear(metodo, caminho, urllib.parse.parse_qs(consulta), cab, corpo)
         except Erro as e:
-            r = Resultado(e.status, {"erro": {"codigo": e.codigo, "mensagem": e.mensagem}})
+            r = Resultado(e.status, {"erro": {"codigo": e.codigo, "mensagem": e.mensagem, **e.detalhes}})
         except cofre.CofreIndisponivel:
             r = Resultado(503, {"erro": {"codigo": "cofre_indisponivel", "mensagem": "o cofre de certificados está fora do ar"}})
         self._registrar(metodo, caminho, r.status)
@@ -417,6 +418,8 @@ class Conta:
             if not linha or not linha[0]:
                 raise Erro(404, "nota_sem_xml", "nota não emitida ou sem o XML da NFS-e")
             return Resultado(200, bruto=linha[0].encode(), tipo="application/xml", arquivo=f"{linha[1] or resto[1]}-nfse.xml")
+        if resto == ["situacao"] and m == "GET":
+            return Resultado(200, self._situacao(u, eid))
         if len(resto) == 3 and resto[0] == "notas" and resto[2] == "email" and m == "POST":
             self._email_ligado()
             emp = self.c.empresa(u["id"], eid)
@@ -439,6 +442,33 @@ class Conta:
         if resto and resto[0] == "nfce":
             return self._nfe(m, u, eid, resto[1:], corpo, nfce=True)
         raise Erro(404, "rota_inexistente", "rota da empresa não existe")
+
+    def _situacao(self, u: dict, eid: str) -> dict:
+        """O que falta para cada tipo de nota desta empresa, com a rota que completa. Para integração por API
+        conferir antes de emitir (e o painel mostrar a mesma coisa)."""
+        from emissor_nfe import CAMPOS_OBRIGATORIOS
+        emp = self.c.empresa(u["id"], eid)
+        base = f"/conta/empresas/{eid}"
+        c = emp.get("certificado")
+        vencido = bool(c) and str(c.get("valido_ate") or "") < dt.date.today().isoformat()
+        cert = bool(c) and not vencido
+        sem_cert = [] if cert else ["certificado_vencido" if vencido else "certificado"]
+        r = {"empresa_id": eid, "certificado": cert,
+             "nfse": {"pronto": cert, "faltando": sem_cert,
+                      "completar": None if cert else {"metodo": "POST", "rota": f"{base}/certificado"}}}
+        if emp["regime"] not in ("simples", "mei", "normal"):
+            r["nfe"] = r["nfce"] = {"pronto": False, "faltando": ["regime"], "completar": None}
+            return r
+        cad = self.emissor_nfe.cadastro(u["id"], eid)
+        falta_nfe = sem_cert + ([k for k in CAMPOS_OBRIGATORIOS if not str(cad.get(k) or "").strip()] if not cad["pronto"] else [])
+        r["nfe"] = {"pronto": not falta_nfe, "faltando": falta_nfe,
+                    "completar": None if not falta_nfe else {"metodo": "PUT", "rota": f"{base}/nfe/cadastro"}}
+        cadc = self.emissor_nfce.cadastro(u["id"], eid)
+        falta_csc = [f"{k}_{amb}" for amb in cadc.get("csc_faltando") or [] for k in ("csc_id", "csc")]
+        falta_nfce = falta_nfe + falta_csc
+        r["nfce"] = {"pronto": not falta_nfce, "faltando": falta_nfce,
+                     "completar": None if not falta_nfce else {"metodo": "PUT", "rota": f"{base}/{'nfe' if falta_nfe else 'nfce'}/cadastro"}}
+        return r
 
     def _email_ligado(self) -> None:
         if not email_nota.configurado(self.env):

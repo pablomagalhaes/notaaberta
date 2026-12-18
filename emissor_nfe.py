@@ -101,6 +101,10 @@ class _BdDoModelo:
         return self._bd.executescript(self._sql(sql))
 
 
+# O que a SEFAZ exige do emitente além do certificado (o resto do cadastro é opcional).
+CAMPOS_OBRIGATORIOS = ("ie", "cep", "logradouro", "numero", "bairro", "municipio")
+
+
 class EmissorNfe:
     MODELO = "55"
     PREFIXO = "nfe"  # tabelas e eventos do webhook (nfe.emitida...)
@@ -124,6 +128,9 @@ class EmissorNfe:
                 "proximo_teste": self._ultimo(empresa_id, False, int(dados.get("serie_teste") or 1)) + 1,
                 "proximo_producao": self._ultimo(empresa_id, True, int(dados.get("serie_producao") or 1)) + 1,
                 **{k: dados.get(k, "") for k in CADASTRO}}
+
+    def _conferir_cadastro(self, cad: dict, producao: bool, empresa_id: str) -> None:
+        """Gancho: a NFC-e confere o CSC do ambiente. A NF-e não pede mais nada além do cadastro pronto."""
 
     def salvar_cadastro(self, usuario_id: str, empresa_id: str, d: dict) -> dict:
         emp = self.c.empresa(usuario_id, empresa_id)
@@ -262,8 +269,13 @@ class EmissorNfe:
         if emp["regime"] not in nfe.CRT:
             raise Erro(422, "regime_sem_nfe", "regime da empresa sem NF-e por aqui")
         if not cad["pronto"]:
-            raise Erro(409, "cadastro_nfe_incompleto", "preencha o cadastro da NF-e da empresa (IE e endereço) antes")
+            faltando = [k for k in CAMPOS_OBRIGATORIOS if not str(cad.get(k) or "").strip()] or ["ie"]
+            raise Erro(409, "cadastro_nfe_incompleto",
+                       f"complete o cadastro da empresa antes da primeira nota: falta {', '.join(faltando)}",
+                       {"faltando": faltando,
+                        "completar": {"metodo": "PUT", "rota": f"/conta/empresas/{empresa_id}/nfe/cadastro"}})
         p = self._validar(pedido)
+        self._conferir_cadastro(cad, p["producao"], empresa_id)
         if emp["regime"] == "normal":  # tributação do item conferida antes de gastar número e cota
             try:
                 for n, i in enumerate(p["itens"], 1):

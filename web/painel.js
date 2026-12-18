@@ -37,6 +37,7 @@ function empresas(eu) {
   caixa.innerHTML = eu.empresas.length ? "" : '<p class="dica">Nenhuma empresa ainda. Adicione abaixo.</p>';
   for (const e of eu.empresas) {
     const el = $("#tpl-empresa").content.firstElementChild.cloneNode(true);
+    el.dataset.eid = e.id;
     $(".e-nome", el).textContent = `${e.razao} · ${e.cnpj}`;
     const c = e.certificado;
     $(".e-info", el).textContent = c ? `Certificado de ${c.titular}, válido até ${c.valido_ate.split("-").reverse().join("/")}. ${e.notas_no_mes} nota(s) no mês.`
@@ -366,7 +367,7 @@ async function carregar() {
   fiscal.disabled = !EU.producao;
   if (!EU.producao) $('#f-emitir input[value="teste"]').checked = true;
   marcarAmbiente();
-  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU); empresaAtual(EU); passos(EU); carregarClientes();
+  plano(EU, planos); empresas(EU); chaves(EU); nfeEmpresas(EU); empresaAtual(EU); passos(EU); carregarClientes(); statusEmpresas();
   uso();
 }
 
@@ -662,6 +663,72 @@ function nfeEmpresas(eu) {
   if (selNfe.value) carregarNfe(selNfe.value);
 }
 
+let NFE_PRONTO = false;
+const fNfce = $("#f-nfce-cadastro");
+async function carregarNfce(eid) {
+  let cad;
+  try { cad = await api("GET", `/conta/empresas/${eid}/nfce/cadastro`); } catch { return; }
+  for (const k of ["serie_teste", "serie_producao", "csc_id_teste", "csc_id_producao"]) fNfce[k].value = cad[k] || "";
+  fNfce.proximo_producao.value = ""; fNfce.proximo_producao.placeholder = String(cad.proximo_producao);
+  fNfce.csc_teste.value = ""; fNfce.csc_producao.value = "";
+  for (const amb of ["teste", "producao"]) {
+    const id = cad[`csc_id_${amb}`];
+    $(`#csc-${amb}-estado`).textContent = id ? `· guardado (ID ${id})` : cad.qrcode_versao?.[amb] === "2" ? "· falta"
+      : cad.qrcode_versao?.[amb] === "3" ? `· não precisa em ${cad.uf}` : "";
+  }
+  const faltaCsc = cad.csc_faltando || [];
+  const est = $("#nfce-cadastro-resumo");
+  est.textContent = !NFE_PRONTO ? "complete a NF-e primeiro"
+    : faltaCsc.length ? `falta o CSC de ${faltaCsc.map((a) => (a === "producao" ? "valor fiscal" : "teste")).join(" e de ")}`
+    : `pronto · série ${cad.serie_producao}, próxima nº ${cad.proximo_producao}`;
+  est.classList.toggle("ok", NFE_PRONTO && !faltaCsc.length); est.classList.toggle("falta", NFE_PRONTO && faltaCsc.length > 0);
+  for (const el of fNfce.elements) el.disabled = !NFE_PRONTO;
+}
+fNfce.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const d = {}, saida = $("#r-nfce-cadastro");
+  for (const k of ["serie_teste", "serie_producao", "proximo_producao", "csc_id_teste", "csc_teste", "csc_id_producao", "csc_producao"]) {
+    const v = fNfce[k].value.trim();
+    if (v) d[k] = v;
+  }
+  // ID sem o código (ou o contrário) só vale se o outro já está guardado: o servidor pede os dois juntos.
+  for (const amb of ["teste", "producao"]) if (!d[`csc_${amb}`]) delete d[`csc_id_${amb}`];
+  try { await api("PUT", `/conta/empresas/${selNfe.value}/nfce/cadastro`, d); saida.textContent = "NFC-e salva."; carregarNfce(selNfe.value); statusEmpresas(); }
+  catch (err) { saida.textContent = err.message; }
+};
+function irCadastroProduto(eid) {
+  mostrarAba("empresas", true);
+  if (eid && selAtual.value !== eid) { selAtual.value = eid; selAtual.dispatchEvent(new Event("change")); }
+  const sec = $("#cadastro-produto");
+  $(NFE_PRONTO ? "#nfce-cadastro-caixa" : "#nfe-cadastro-caixa").open = true;
+  sec.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+for (const a of document.querySelectorAll(".ir-cad-produto")) a.onclick = (ev) => { ev.preventDefault(); irCadastroProduto(); };
+
+// Em cada empresa: o que está pronto e o que falta (certificado, NF-e, NFC-e), com atalho para completar.
+async function statusEmpresas() {
+  for (const art of document.querySelectorAll("#empresas .empresa[data-eid]")) {
+    const eid = art.dataset.eid, emp = EU.empresas.find((x) => x.id === eid), ul = $(".e-status", art);
+    if (!emp) continue;
+    let nfe = null, nfce = null;
+    try { [nfe, nfce] = await Promise.all([api("GET", `/conta/empresas/${eid}/nfe/cadastro`), api("GET", `/conta/empresas/${eid}/nfce/cadastro`)]); } catch { /* sem NF-e */ }
+    const temNfe = nfe && ["simples", "mei", "normal"].includes(nfe.regime);
+    const itens = [
+      [!!emp.certificado, "Certificado A1", emp.certificado ? "guardado" : "falta"],
+      [!!emp.certificado, "Nota de serviço (NFS-e)", emp.certificado ? "pronta" : "precisa do certificado"],
+    ];
+    if (temNfe) {
+      itens.push([nfe.pronto, "Nota de produto (NF-e)", nfe.pronto ? "pronta" : "falta inscrição estadual e endereço"]);
+      const falta = (nfce?.csc_faltando || []).length;
+      itens.push([nfe.pronto && !falta, "Cupom (NFC-e)", !nfe.pronto ? "depois da NF-e" : falta ? "falta o CSC" : "pronto"]);
+    }
+    ul.innerHTML = itens.map(([ok, nome, txt]) => `<li class="${ok ? "ok" : "falta"}"><span class="marca-st" aria-hidden="true">${ok ? "✓" : "!"}</span>${esc(nome)}: ${esc(txt)}</li>`).join("")
+      + (temNfe && !(nfe.pronto && !(nfce?.csc_faltando || []).length) ? `<li class="acao"><button type="button" class="secundario mini">Completar nota de produto</button></li>` : "");
+    const b = $("li.acao button", ul);
+    if (b) b.onclick = () => irCadastroProduto(eid);
+  }
+}
+
 async function carregarNfe(eid) {
   const cad = await api("GET", `/conta/empresas/${eid}/nfe/cadastro`);
   for (const k of ["ie", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "municipio", "serie_teste", "serie_producao"]) fCad[k].value = cad[k] || "";
@@ -672,10 +739,14 @@ async function carregarNfe(eid) {
     $("#th-trib").textContent = cad.regime === "normal" ? "Tributação" : "CSOSN";
     $("#nfe-itens").innerHTML = ""; linhaItem();
   }
-  $("#nfe-cadastro-resumo").textContent = !regimeOk ? "Regime da empresa sem NF-e por aqui."
-    : cad.pronto ? `Cadastro da NF-e: pronto (${cad.uf}, série de teste ${cad.serie_teste || 1}, próxima com valor fiscal nº ${cad.proximo_producao})`
-    : "Cadastro da NF-e: falta preencher (inscrição estadual e endereço)";
-  $("#nfe-cadastro-caixa").open = regimeOk && !cad.pronto;
+  const emp = (EU?.empresas || []).find((x) => x.id === eid);
+  $("#cad-empresa-nome").textContent = emp ? emp.razao : "";
+  const est = $("#nfe-cadastro-resumo");
+  est.textContent = !regimeOk ? "regime sem NF-e por aqui"
+    : cad.pronto ? `pronto · ${cad.uf}, série ${cad.serie_producao || 1}, próxima nº ${cad.proximo_producao}` : "falta inscrição estadual e endereço";
+  est.classList.toggle("ok", regimeOk && cad.pronto); est.classList.toggle("falta", regimeOk && !cad.pronto);
+  NFE_PRONTO = regimeOk && cad.pronto;
+  carregarNfce(eid);
   $("#b-nfe").disabled = !(regimeOk && cad.pronto);
   fNfe.classList.toggle("escondido", !(regimeOk && cad.pronto));
   $("#nfe-falta-cadastro").hidden = !regimeOk || cad.pronto;
@@ -866,7 +937,7 @@ fNfe.querySelectorAll('input[name="ambiente"]').forEach((r) => { r.onchange = ma
 fCad.onsubmit = async (ev) => {
   ev.preventDefault();
   const d = Object.fromEntries(["ie", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "municipio", "serie_teste", "serie_producao", "proximo_producao"].map((k) => [k, fCad[k].value.trim()]));
-  try { await api("PUT", `/conta/empresas/${selNfe.value}/nfe/cadastro`, d); $("#r-nfe-cadastro").textContent = "Cadastro salvo."; fCad.proximo_producao.value = ""; carregarNfe(selNfe.value); }
+  try { await api("PUT", `/conta/empresas/${selNfe.value}/nfe/cadastro`, d); $("#r-nfe-cadastro").textContent = "Cadastro salvo."; fCad.proximo_producao.value = ""; carregarNfe(selNfe.value); statusEmpresas(); }
   catch (err) { $("#r-nfe-cadastro").textContent = err.message; }
 };
 
