@@ -32,49 +32,25 @@ function plano(eu, planos) {
   if (b) b.onclick = async () => { await api("POST", "/conta/plano/atualizar"); carregar(); };
 }
 
+const REGIMES = { simples: "Simples Nacional", mei: "MEI", normal: "Regime normal" };
+const dataBr = (iso) => String(iso || "").split("-").reverse().join("/");
 function empresas(eu) {
   const caixa = $("#empresas");
-  caixa.innerHTML = eu.empresas.length ? "" : '<p class="dica">Nenhuma empresa ainda. Adicione abaixo.</p>';
-  for (const e of eu.empresas) {
-    const el = $("#tpl-empresa").content.firstElementChild.cloneNode(true);
-    el.dataset.eid = e.id;
-    $(".e-nome", el).textContent = `${e.razao} · ${e.cnpj}`;
-    const c = e.certificado;
-    $(".e-info", el).textContent = c ? `Certificado de ${c.titular}, válido até ${c.valido_ate.split("-").reverse().join("/")}. ${e.notas_no_mes} nota(s) no mês.`
-      : "Sem certificado: suba o A1 para emitir.";
-    $(".apagar-cert", el).hidden = !c;
-    $(".apagar-cert", el).onclick = async () => {
-      if (!confirm("Apagar o certificado desta empresa? Ele some do cofre e as notas param até subir outro.")) return;
-      await api("DELETE", `/conta/empresas/${e.id}/certificado`); carregar();
+  caixa.innerHTML = eu.empresas.length ? eu.empresas.map((e) => `<div class="empresa-linha" data-eid="${esc(e.id)}">
+      <div class="el-texto"><strong>${esc(e.razao)}</strong>
+        <span class="dica">${esc(fmtDoc(e.cnpj))} · ${esc(REGIMES[e.regime] || e.regime)} · ${e.notas_no_mes} nota(s) no mês</span></div>
+      <ul class="e-status" aria-label="Situação do cadastro"></ul>
+      <button type="button" class="secundario mini el-config">Configurar</button></div>`).join("")
+    : `<div class="vazio"><p>Nenhuma empresa ainda. Comece pela empresa que vai emitir as notas.</p>
+        <button type="button" class="ir-nova-empresa">+ Adicionar a primeira empresa</button></div>`;
+  for (const linha of caixa.querySelectorAll(".empresa-linha")) {
+    $(".el-config", linha).onclick = () => {
+      if (selAtual.value !== linha.dataset.eid) { selAtual.value = linha.dataset.eid; selAtual.dispatchEvent(new Event("change")); }
+      $("#empresa-config").scrollIntoView({ behavior: "smooth", block: "start" });
     };
-    $(".f-cert", el).onsubmit = async (ev) => {
-      ev.preventDefault();
-      const f = ev.target, saida = $(".r-cert", el);
-      const arquivo = f.pfx.files[0];
-      if (!arquivo || arquivo.size > 64 * 1024) { saida.textContent = "Escolha o arquivo .pfx (até 64 KB)."; return; }
-      const bytes = new Uint8Array(await arquivo.arrayBuffer());
-      let bin = "";
-      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      const b64 = btoa(bin);
-      try {
-        const r = await api("POST", `/conta/empresas/${e.id}/certificado`, { pfx_base64: b64, senha: f.senha.value });
-        f.reset(); saida.textContent = `Guardado, válido até ${r.valido_ate.split("-").reverse().join("/")}.`; carregar();
-      } catch (err) { saida.textContent = err.message; }
-    };
-    const ff = $(".f-fiscal", el);
-    ff.inscricao_municipal.value = e.inscricao_municipal || "";
-    ff.regime_especial.value = e.regime_especial || "0";
-    ff.onsubmit = async (ev) => {
-      ev.preventDefault();
-      const saida = $(".r-fiscal", el);
-      try {
-        const r = await api("PATCH", `/conta/empresas/${e.id}`,
-          { inscricao_municipal: ff.inscricao_municipal.value.trim(), regime_especial: ff.regime_especial.value });
-        ff.inscricao_municipal.value = r.inscricao_municipal; saida.textContent = "Salvo: vale para as próximas notas.";
-      } catch (err) { saida.textContent = err.message; }
-    };
-    caixa.appendChild(el);
   }
+  for (const b of caixa.querySelectorAll(".ir-nova-empresa")) b.onclick = abrirNovaEmpresa;
+  $("#empresa-config").hidden = !eu.empresas.length;
   const sel = $("#f-emitir").empresa, atual = sel.value;
   sel.innerHTML = eu.empresas.length ? eu.empresas.map((e) => `<option value="${esc(e.id)}" data-regime="${esc(e.regime)}">${esc(e.razao)}</option>`).join("")
     : '<option value="">Cadastre uma empresa primeiro</option>';
@@ -382,22 +358,20 @@ function passos(eu) {
   $(".empresa-barra").classList.toggle("sem-empresa", !comEmpresa);
   $("#dentro").classList.toggle("sem-certificado", !comCert);  // sem certificado nada sai: os formulários esperam
   for (const f of [$("#f-emitir"), fNfe]) for (const b of f.querySelectorAll('button[type="submit"]')) b.disabled = !comEmpresa || (f === fNfe && b.disabled);
-  if (!comEmpresa) $("#empresa-nova").open = true;
   // Quem acabou de chegar cai em Empresas (o primeiro passo); depois, em Emitir.
   if (!ABA_ESCOLHIDA) { ABA_ESCOLHIDA = comEmpresa ? "emitir" : "empresas"; mostrarAba(ABA_ESCOLHIDA); }
 }
 function irParaEmpresa() {
-  mostrarAba("empresas");
-  const d = $("#empresa-nova");
-  d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" });
-  $("#f-empresa").cnpj.focus({ preventScroll: true });
+  if (!EU?.empresas.length) { abrirNovaEmpresa(); return; }
+  mostrarAba("empresas", true);
+  $("#empresas-cartao").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 $("#ir-empresa").onclick = irParaEmpresa;
 for (const a of document.querySelectorAll(".ir-empresas")) a.onclick = (ev) => { ev.preventDefault(); irParaEmpresa(); };
 $("#ir-cert").onclick = () => {
   mostrarAba("empresas");
-  const f = $("#empresas .f-cert");
-  if (!f) return;
+  const f = $("#f-cert");
+  $("#bloco-cert").open = true;
   f.scrollIntoView({ behavior: "smooth", block: "center" });
   f.pfx.focus({ preventScroll: true });
 };
@@ -455,6 +429,72 @@ for (const r of document.querySelectorAll('input[name="tipo_nota"]')) r.onchange
   mostrarTipo(t);
 }
 
+// ---------------------------------------------------------------- configurar a empresa escolhida (aba Empresas)
+// Uma empresa por vez, em 4 etapas: certificado, nota de serviço, nota de produto, cupom. A etapa que falta abre sozinha.
+function configurarEmpresa(eid) {
+  const e = (EU?.empresas || []).find((x) => x.id === eid);
+  for (const l of document.querySelectorAll(".empresa-linha")) {
+    const ativa = l.dataset.eid === eid;
+    l.classList.toggle("ativa", ativa); $(".el-config", l).textContent = ativa ? "Configurando" : "Configurar";
+  }
+  if (!e) return;
+  const c = e.certificado;
+  $("#cad-empresa-nome").textContent = e.razao;
+  $("#config-info").textContent = `${fmtDoc(e.cnpj)} · ${REGIMES[e.regime] || e.regime}`;
+  const ce = $("#cert-estado");
+  ce.textContent = c ? `guardado · válido até ${dataBr(c.valido_ate)}` : "falta";
+  ce.classList.toggle("ok", !!c); ce.classList.toggle("falta", !c);
+  $("#apagar-cert").hidden = !c;
+  $("#b-cert").textContent = c ? "Trocar certificado" : "Guardar certificado";
+  const se = $("#servico-estado");
+  se.textContent = c ? "pronta" : "precisa do certificado";
+  se.classList.toggle("ok", !!c); se.classList.toggle("falta", !c);
+  fFiscal.inscricao_municipal.value = e.inscricao_municipal || "";
+  fFiscal.regime_especial.value = e.regime_especial || "0";
+  $("#r-cert").textContent = ""; $("#r-fiscal").textContent = "";
+  $("#bloco-cert").open = !c;
+}
+const fCert = $("#f-cert"), fFiscal = $("#f-fiscal");
+fCert.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const saida = $("#r-cert"), arquivo = fCert.pfx.files[0], eid = selAtual.value;
+  if (!arquivo || arquivo.size > 64 * 1024) { saida.textContent = "Escolha o arquivo .pfx (até 64 KB)."; return; }
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  try {
+    const r = await api("POST", `/conta/empresas/${eid}/certificado`, { pfx_base64: btoa(bin), senha: fCert.senha.value });
+    fCert.reset(); await carregar(); saida.textContent = `Guardado, válido até ${dataBr(r.valido_ate)}.`;
+  } catch (err) { saida.textContent = err.message; }
+};
+$("#apagar-cert").onclick = async () => {
+  if (!confirm("Apagar o certificado desta empresa? Ele some do cofre e as notas param até guardar outro.")) return;
+  try { await api("DELETE", `/conta/empresas/${selAtual.value}/certificado`); carregar(); } catch (err) { $("#r-cert").textContent = err.message; }
+};
+fFiscal.onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("PATCH", `/conta/empresas/${selAtual.value}`,
+      { inscricao_municipal: fFiscal.inscricao_municipal.value.trim(), regime_especial: fFiscal.regime_especial.value });
+    fFiscal.inscricao_municipal.value = r.inscricao_municipal; $("#r-fiscal").textContent = "Salvo: vale para as próximas notas.";
+    const e = EU.empresas.find((x) => x.id === selAtual.value);
+    if (e) { e.inscricao_municipal = r.inscricao_municipal; e.regime_especial = fFiscal.regime_especial.value; }
+  } catch (err) { $("#r-fiscal").textContent = err.message; }
+};
+
+// Adicionar empresa: janela própria, fora do meio da lista.
+const dlgEmpresa = $("#dlg-empresa");
+function abrirNovaEmpresa() {
+  mostrarAba("empresas", true);
+  $("#r-empresa").textContent = "";
+  dlgEmpresa.showModal();
+  $("#f-empresa").cnpj.focus();
+}
+$("#abrir-nova-empresa").onclick = abrirNovaEmpresa;
+$("#fechar-dlg-empresa").onclick = () => dlgEmpresa.close();
+$("#fechar-nova-empresa").onclick = () => dlgEmpresa.close();
+dlgEmpresa.addEventListener("click", (ev) => { if (ev.target === dlgEmpresa) dlgEmpresa.close(); });  // clique fora fecha
+
 // Uma empresa escolhida vale para a tela toda: os dois formulários e as duas listas de notas.
 const selAtual = $("#empresa-atual");
 selAtual.onchange = () => {
@@ -463,6 +503,7 @@ selAtual.onchange = () => {
   const fs = $("#f-emitir").empresa;
   if (fs.value !== eid) { fs.value = eid; fs.dispatchEvent(new Event("change")); }
   if (selNfe.value !== eid) { selNfe.value = eid; selNfe.dispatchEvent(new Event("change")); }
+  configurarEmpresa(eid);
 };
 function empresaAtual(eu) {
   const atual = selAtual.value || (() => { try { return localStorage.getItem("na_empresa") || ""; } catch { return ""; } })();
@@ -473,6 +514,7 @@ function empresaAtual(eu) {
   const eid = selAtual.value;
   if (eid && $("#f-emitir").empresa.value !== eid) { $("#f-emitir").empresa.value = eid; campoSimples(); notas(eid); lembrarServico(); }
   if (eid && selNfe.value !== eid) { selNfe.value = eid; carregarNfe(eid); }
+  configurarEmpresa(eid);
 }
 
 // O último serviço emitido por empresa fica lembrado (código, NBS, descrição), porque quase sempre se repete.
@@ -565,10 +607,14 @@ $("#f-empresa").onsubmit = async (ev) => {
   ev.preventDefault();
   const f = ev.target;
   try {
-    await api("POST", "/conta/empresas", { cnpj: f.cnpj.value, razao: f.razao.value, municipio_ibge: Number(f.municipio.value), regime: f.regime.value });
+    const nova = await api("POST", "/conta/empresas", { cnpj: f.cnpj.value, razao: f.razao.value, municipio_ibge: Number(f.municipio.value), regime: f.regime.value });
     f.reset(); f.municipio.innerHTML = '<option value="">Escolha a UF</option>'; f.municipio.disabled = true;
-    $("#empresa-nova").open = false;
-    $("#r-empresa").textContent = ""; carregar();
+    dlgEmpresa.close();
+    $("#r-empresa").textContent = "";
+    try { localStorage.setItem("na_empresa", nova.id); } catch { /* sem armazenamento */ }
+    selAtual.value = "";  // empresaAtual() escolhe a nova
+    await carregar();
+    $("#bloco-cert").open = true; $("#empresa-config").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) { $("#r-empresa").textContent = err.message; }
 };
 
@@ -699,7 +745,7 @@ fNfce.onsubmit = async (ev) => {
 function irCadastroProduto(eid) {
   mostrarAba("empresas", true);
   if (eid && selAtual.value !== eid) { selAtual.value = eid; selAtual.dispatchEvent(new Event("change")); }
-  const sec = $("#cadastro-produto");
+  const sec = $("#empresa-config");
   $(NFE_PRONTO ? "#nfce-cadastro-caixa" : "#nfe-cadastro-caixa").open = true;
   sec.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -707,25 +753,22 @@ for (const a of document.querySelectorAll(".ir-cad-produto")) a.onclick = (ev) =
 
 // Em cada empresa: o que está pronto e o que falta (certificado, NF-e, NFC-e), com atalho para completar.
 async function statusEmpresas() {
-  for (const art of document.querySelectorAll("#empresas .empresa[data-eid]")) {
+  for (const art of document.querySelectorAll("#empresas .empresa-linha[data-eid]")) {
     const eid = art.dataset.eid, emp = EU.empresas.find((x) => x.id === eid), ul = $(".e-status", art);
     if (!emp) continue;
     let nfe = null, nfce = null;
     try { [nfe, nfce] = await Promise.all([api("GET", `/conta/empresas/${eid}/nfe/cadastro`), api("GET", `/conta/empresas/${eid}/nfce/cadastro`)]); } catch { /* sem NF-e */ }
     const temNfe = nfe && ["simples", "mei", "normal"].includes(nfe.regime);
     const itens = [
-      [!!emp.certificado, "Certificado A1", emp.certificado ? "guardado" : "falta"],
-      [!!emp.certificado, "Nota de serviço (NFS-e)", emp.certificado ? "pronta" : "precisa do certificado"],
+      [!!emp.certificado, "Certificado", emp.certificado ? "guardado" : "falta"],
+      [!!emp.certificado, "Serviço", emp.certificado ? "pronta" : "após o certificado"],
     ];
     if (temNfe) {
-      itens.push([nfe.pronto, "Nota de produto (NF-e)", nfe.pronto ? "pronta" : "falta inscrição estadual e endereço"]);
+      itens.push([nfe.pronto, "Produto", nfe.pronto ? "pronta" : "falta IE e endereço"]);
       const falta = (nfce?.csc_faltando || []).length;
-      itens.push([nfe.pronto && !falta, "Cupom (NFC-e)", !nfe.pronto ? "depois da NF-e" : falta ? "falta o CSC" : "pronto"]);
+      itens.push([nfe.pronto && !falta, "Cupom", !nfe.pronto ? "após a NF-e" : falta ? "falta o CSC" : "pronto"]);
     }
-    ul.innerHTML = itens.map(([ok, nome, txt]) => `<li class="${ok ? "ok" : "falta"}"><span class="marca-st" aria-hidden="true">${ok ? "✓" : "!"}</span>${esc(nome)}: ${esc(txt)}</li>`).join("")
-      + (temNfe && !(nfe.pronto && !(nfce?.csc_faltando || []).length) ? `<li class="acao"><button type="button" class="secundario mini">Completar nota de produto</button></li>` : "");
-    const b = $("li.acao button", ul);
-    if (b) b.onclick = () => irCadastroProduto(eid);
+    ul.innerHTML = itens.map(([ok, nome, txt]) => `<li class="${ok ? "ok" : "falta"}" title="${esc(nome)}: ${esc(txt)}"><span class="marca-st" aria-hidden="true">${ok ? "✓" : "!"}</span>${esc(nome)}${ok ? "" : `: ${esc(txt)}`}</li>`).join("");
   }
 }
 

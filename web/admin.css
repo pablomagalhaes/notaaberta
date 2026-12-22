@@ -192,3 +192,31 @@ body.painel:not([data-aba="emitir"]) #ambiente { display: none !important; }
 .bloco-cad > summary::-webkit-details-marker { display: none; }
 .bloco-cad > summary::before { content: "▸"; color: var(--marca); width: 12px; }
 .bloco-cad[open] > summary::before { content: "▾"; }
+/* Empresas (22/12/2026): lista compacta em cima, configuração da escolhida em etapas, adicionar em janela */
+.empresas-lista { display: grid; gap: 10px; margin-top: 14px; }
+.empresa-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px;
+  padding: 14px 16px; border: 1px solid var(--borda); border-radius: 12px; background: var(--cartao); }
+.empresa-linha.ativa { border-color: var(--marca); background: var(--marca-claro); box-shadow: inset 3px 0 0 var(--marca); }
+.empresa-linha .el-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.empresa-linha .el-texto strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empresa-linha .el-texto .dica { margin: 0; }
+.empresa-linha .e-status { margin: 0; grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+.empresa-linha .e-status:empty { display: none; }
+.empresa-linha.ativa .el-config { background: var(--marca); color: #fff; border-color: var(--marca); }
+.empresas-lista .vazio { text-align: center; padding: 28px 16px; border: 1px dashed var(--borda); border-radius: 12px; }
+.empresas-lista .vazio p { margin: 0 0 14px; color: var(--suave); }
+.passo-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; flex: none;
+  background: var(--marca-claro); color: var(--marca-escura); font-size: .8rem; font-weight: 700; }
+#empresa-config > h2 { margin-bottom: 2px; }
+#empresa-config .bloco-cad > summary::before { display: none; }
+#empresa-config .bloco-cad > summary { padding: 16px 0; }
+#empresa-config .bloco-cad > summary::after { content: "▸"; margin-left: auto; color: var(--suave); }
+#empresa-config .bloco-cad[open] > summary::after { content: "▾"; }
+#dlg-empresa { width: min(720px, calc(100vw - 32px)); border: 0; border-radius: 16px; padding: 24px 28px;
+  box-shadow: 0 24px 60px rgba(26, 34, 56, .25); color: var(--texto); }
+#dlg-empresa::backdrop { background: rgba(26, 34, 56, .45); }
+.dlg-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dlg-cabeca h2 { margin: 0; }
+@media (max-width: 760px) {
+  #dlg-empresa { padding: 18px; }
+}

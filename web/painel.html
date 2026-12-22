@@ -228,32 +228,53 @@
     </section>
 
     <section class="cartao" id="empresas-cartao" data-aba="empresas">
-      <h2>Empresas</h2>
-      <p class="dica">Cada empresa (CNPJ) emite as próprias notas com o próprio certificado. Cadastre quantas precisar.</p>
-      <div id="empresas"></div>
-      <details id="empresa-nova"><summary>Adicionar empresa</summary>
-        <form id="f-empresa" class="grade3">
-          <label>CNPJ <input name="cnpj" inputmode="numeric" placeholder="00.000.000/0001-00" required>
-            <small class="dica dica-campo">Só os números ou com pontuação.</small></label>
-          <label class="largo">Razão social <input name="razao" required>
-            <small class="dica dica-campo">O nome que está no cartão CNPJ.</small></label>
-          <label>UF <select name="uf" required><option value="">Carregando…</option></select></label>
-          <label>Município <select name="municipio" required disabled><option value="">Escolha a UF</option></select>
-            <small class="dica dica-campo">Onde fica a sede: define a prefeitura da nota de serviço.</small></label>
-          <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal (Lucro Presumido ou Real)</option></select>
-            <small class="dica dica-campo">Na dúvida, pergunte ao contador.</small></label>
-          <div class="largo3 acoes"><button type="submit">Adicionar</button><span class="dica" id="r-empresa"></span></div>
-        </form>
-      </details>
+      <div class="titulo-linha"><h2>Suas empresas</h2>
+        <button type="button" id="abrir-nova-empresa">+ Adicionar empresa</button></div>
+      <p class="dica">Cada empresa (CNPJ) emite com o próprio certificado. Escolha uma para configurar.</p>
+      <div id="empresas" class="empresas-lista"></div>
     </section>
 
-    <section class="cartao" id="cadastro-produto" data-aba="empresas">
-      <h2>Nota de produto: <span id="cad-empresa-nome"></span></h2>
-      <p class="dica">Só para quem vende mercadoria (NF-e) ou emite cupom no balcão (NFC-e). Quem só presta serviço pode pular.
-        Vale para a empresa escolhida no alto da tela.</p>
-      <details id="nfe-cadastro-caixa" class="bloco-cad"><summary><span class="cad-titulo">NF-e · venda de mercadoria</span> <span class="cad-estado" id="nfe-cadastro-resumo"></span></summary>
+    <section class="cartao" id="empresa-config" data-aba="empresas" hidden>
+      <h2>Configurar <span id="cad-empresa-nome"></span></h2>
+      <p class="dica" id="config-info"></p>
+
+      <details class="bloco-cad" id="bloco-cert"><summary><span class="passo-n">1</span><span class="cad-titulo">Certificado digital A1</span>
+        <span class="cad-estado" id="cert-estado"></span></summary>
+        <form id="f-cert" class="grade3">
+          <p class="dica largo3">Obrigatório para qualquer nota. É o arquivo .pfx (ou .p12) e a senha dele, comprado numa certificadora;
+            o contador costuma ter. Fica guardado cifrado. Certificado A3 (cartão ou token) não serve.</p>
+          <label class="largo">Arquivo do certificado <input type="file" name="pfx" accept=".pfx,.p12" required></label>
+          <label>Senha do certificado <input type="password" name="senha" autocomplete="off" required></label>
+          <div class="largo3 acoes"><button type="submit" id="b-cert">Guardar certificado</button>
+            <button type="button" class="secundario" id="apagar-cert" hidden>Apagar certificado</button>
+            <span class="dica" id="r-cert" role="status"></span></div>
+        </form>
+      </details>
+
+      <details class="bloco-cad" id="bloco-servico"><summary><span class="passo-n">2</span><span class="cad-titulo">Nota de serviço (NFS-e)</span>
+        <span class="cad-estado" id="servico-estado"></span></summary>
+        <form id="f-fiscal" class="grade3">
+          <p class="dica largo3">Com o certificado, a nota de serviço já sai. Estes dois campos são opcionais: preencha só se a prefeitura ou o contador pedir.</p>
+          <label>Inscrição municipal <input name="inscricao_municipal" maxlength="20" autocomplete="off" placeholder="só se a prefeitura pede"></label>
+          <label class="largo">Regime especial (ISS)
+            <select name="regime_especial">
+              <option value="0">Nenhum</option>
+              <option value="1">Ato cooperado (cooperativa)</option>
+              <option value="2">Estimativa</option>
+              <option value="3">Microempresa municipal</option>
+              <option value="4">Notário ou registrador</option>
+              <option value="5">Profissional autônomo</option>
+              <option value="6">Sociedade de profissionais (ISS fixo por profissional)</option>
+              <option value="9">Outros</option>
+            </select>
+          </label>
+          <div class="largo3 acoes"><button type="submit" class="secundario">Salvar</button><span class="dica" id="r-fiscal" role="status"></span></div>
+        </form>
+      </details>
+
+      <details id="nfe-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">3</span><span class="cad-titulo">Nota de produto (NF-e)</span> <span class="cad-estado" id="nfe-cadastro-resumo"></span></summary>
         <form id="f-nfe-cadastro" class="grade3">
-          <p class="dica largo3">A SEFAZ exige a inscrição estadual e o endereço da empresa. A NFC-e usa estes mesmos dados.</p>
+          <p class="dica largo3">Só para quem vende mercadoria. A SEFAZ exige a inscrição estadual e o endereço da empresa; a NFC-e usa estes mesmos dados.</p>
           <label>Inscrição estadual <input name="ie" inputmode="numeric" required></label>
           <label>Nome fantasia (opcional) <input name="fantasia" maxlength="60"></label>
           <label>Telefone (opcional) <input name="telefone" inputmode="tel"></label>
@@ -270,9 +291,9 @@
           <div class="largo3 acoes"><button type="submit" class="secundario">Salvar cadastro</button><span class="dica" id="r-nfe-cadastro"></span></div>
         </form>
       </details>
-      <details id="nfce-cadastro-caixa" class="bloco-cad"><summary><span class="cad-titulo">NFC-e · cupom no balcão</span> <span class="cad-estado" id="nfce-cadastro-resumo"></span></summary>
+      <details id="nfce-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">4</span><span class="cad-titulo">Cupom fiscal (NFC-e)</span> <span class="cad-estado" id="nfce-cadastro-resumo"></span></summary>
         <form id="f-nfce-cadastro" class="grade3">
-          <p class="dica largo3">Usa a mesma inscrição estadual e o mesmo endereço da NF-e (preencha aquele primeiro). Acrescenta a série
+          <p class="dica largo3">Só para quem emite cupom no balcão. Usa a mesma inscrição estadual e o mesmo endereço da NF-e (preencha aquele primeiro). Acrescenta a série
             própria e o <strong>CSC</strong>, o código de segurança que a SEFAZ do seu estado gera no site dela (no RJ, em
             "Gerenciar CSC" do portal da NFC-e). Há um CSC para teste e outro para valor fiscal.</p>
           <label>Série de teste <input name="serie_teste" inputmode="numeric" placeholder="1"></label>
@@ -291,6 +312,25 @@
         </form>
       </details>
     </section>
+
+    <dialog id="dlg-empresa" aria-labelledby="dlg-empresa-titulo">
+      <div class="dlg-cabeca"><h2 id="dlg-empresa-titulo">Adicionar empresa</h2>
+        <button type="button" class="secundario mini" id="fechar-dlg-empresa" aria-label="Fechar">✕</button></div>
+      <p class="dica">Depois de adicionar, guarde o certificado A1 dela para começar a emitir.</p>
+        <form id="f-empresa" class="grade3">
+          <label>CNPJ <input name="cnpj" inputmode="numeric" placeholder="00.000.000/0001-00" required>
+            <small class="dica dica-campo">Só os números ou com pontuação.</small></label>
+          <label class="largo">Razão social <input name="razao" required>
+            <small class="dica dica-campo">O nome que está no cartão CNPJ.</small></label>
+          <label>UF <select name="uf" required><option value="">Carregando…</option></select></label>
+          <label>Município <select name="municipio" required disabled><option value="">Escolha a UF</option></select>
+            <small class="dica dica-campo">Onde fica a sede: define a prefeitura da nota de serviço.</small></label>
+          <label>Regime <select name="regime"><option value="simples">Simples Nacional (ME/EPP)</option><option value="mei">MEI</option><option value="normal">Regime normal (Lucro Presumido ou Real)</option></select>
+            <small class="dica dica-campo">Na dúvida, pergunte ao contador.</small></label>
+          <div class="largo3 acoes"><button type="submit">Adicionar empresa</button><button type="button" class="secundario" id="fechar-nova-empresa">Cancelar</button><span class="dica" id="r-empresa" role="status"></span></div>
+        </form>
+    </dialog>
+
 
     <section class="cartao" data-aba="notas">
       <h2>Notas de serviço (NFS-e)</h2>
@@ -372,39 +412,6 @@
     </section>
   </div>
 </main>
-<template id="tpl-empresa">
-  <article class="empresa">
-    <h3 class="e-nome"></h3>
-    <p class="dica e-info"></p>
-    <ul class="e-status" aria-label="Situação do cadastro"></ul>
-    <h4 class="sub-empresa">Certificado digital A1</h4>
-    <form class="f-cert acoes">
-      <label>Certificado A1 (.pfx) <input type="file" name="pfx" accept=".pfx,.p12" required></label>
-      <label>Senha do certificado <input type="password" name="senha" autocomplete="off" required></label>
-      <button type="submit" class="secundario">Guardar certificado</button>
-      <button type="button" class="secundario apagar-cert" hidden>Apagar certificado</button>
-      <span class="dica r-cert"></span>
-    </form>
-    <h4 class="sub-empresa">Dados fiscais (opcional)</h4>
-    <form class="f-fiscal acoes">
-      <label>Inscrição municipal <input name="inscricao_municipal" maxlength="20" autocomplete="off" placeholder="só se a prefeitura pede"></label>
-      <label>Regime especial (ISS)
-        <select name="regime_especial">
-          <option value="0">Nenhum</option>
-          <option value="1">Ato cooperado (cooperativa)</option>
-          <option value="2">Estimativa</option>
-          <option value="3">Microempresa municipal</option>
-          <option value="4">Notário ou registrador</option>
-          <option value="5">Profissional autônomo</option>
-          <option value="6">Sociedade de profissionais (ISS fixo por profissional)</option>
-          <option value="9">Outros</option>
-        </select>
-      </label>
-      <button type="submit" class="secundario">Salvar dados fiscais</button>
-      <span class="dica r-fiscal"></span>
-    </form>
-  </article>
-</template>
 <script src="painel.js"></script>
 </body>
 </html>
