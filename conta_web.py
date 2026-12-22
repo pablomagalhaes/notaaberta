@@ -376,9 +376,9 @@ class Conta:
             raise Erro(404, "empresa_nao_encontrada", "empresa não encontrada")
         if resto == [] and m == "GET":
             return Resultado(200, self.c.empresa(u["id"], eid))
-        if resto == [] and m == "PATCH":  # só inscricao_municipal e regime_especial; o resto do corpo é ignorado
+        if resto == [] and m == "PATCH":  # razao, regime, inscricao_municipal e regime_especial; o resto do corpo é ignorado
             d = self._json(corpo)
-            return Resultado(200, self.c.editar_empresa(u["id"], eid, {k: d[k] for k in ("inscricao_municipal", "regime_especial")
+            return Resultado(200, self.c.editar_empresa(u["id"], eid, {k: d[k] for k in ("razao", "regime", "inscricao_municipal", "regime_especial")
                                                                      if k in d}))
         if resto == ["certificado"] and m == "POST":
             d = self._json(corpo)

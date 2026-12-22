@@ -351,3 +351,12 @@ def test_mcp_editar_empresa_grava_im_e_regime_especial_pela_chave(app):
     assert st == 200 and "isError" not in r["result"]
     e = app["c"].empresa(app["u"]["id"], emp["id"])
     assert (e["inscricao_municipal"], e["regime_especial"]) == ("4321", "5")
+
+
+def test_troca_de_regime_e_razao_social_pela_api_vale_para_a_nfe(app):
+    _, emp = _api(app, "POST", "/conta/empresas", {"cnpj": "11222333000181", "razao": "Loja", "municipio_ibge": 3304557})
+    st, e = _api(app, "PATCH", f"/conta/empresas/{emp['id']}", {"regime": "normal", "razao": "Loja Ltda"})
+    assert st == 200 and (e["regime"], e["razao"], e["cnpj"]) == ("normal", "Loja Ltda", emp["cnpj"])
+    assert _api(app, "GET", f"/conta/empresas/{emp['id']}/nfe/cadastro")[1]["regime"] == "normal"
+    st, corpo = _api(app, "PATCH", f"/conta/empresas/{emp['id']}", {"regime": "lucro"})
+    assert st == 422 and corpo["erro"]["codigo"] == "regime_invalido"

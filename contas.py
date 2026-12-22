@@ -451,9 +451,19 @@ class Contas:
         return self.empresa(usuario_id, eid)
 
     def editar_empresa(self, usuario_id: str, empresa_id: str, dados: dict) -> dict:
-        """Só os campos da lista mudam; CNPJ, município e regime do Simples ficam como cadastrados."""
+        """Só os campos da lista mudam (razão social, regime, inscrição municipal, regime especial); CNPJ e município
+        ficam como cadastrados. O regime vale para as próximas notas: as já emitidas não mudam."""
         self.empresa(usuario_id, empresa_id)
         novos = {}
+        if "regime" in dados:
+            if dados["regime"] not in ("simples", "mei", "normal"):
+                raise Erro(422, "regime_invalido", "regime é simples, mei ou normal")
+            novos["regime"] = dados["regime"]
+        if "razao" in dados:
+            razao = str(dados["razao"] or "").strip()
+            if not 2 <= len(razao) <= 150:
+                raise Erro(422, "razao_invalida", "razão social de 2 a 150 caracteres")
+            novos["razao"] = razao
         if "inscricao_municipal" in dados:
             novos["inscricao_municipal"] = _inscricao_municipal(dados["inscricao_municipal"])
         if "regime_especial" in dados:

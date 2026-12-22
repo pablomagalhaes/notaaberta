@@ -37,7 +37,8 @@ ROTAS = [
     ("GET", "/conta/eu", "Sua conta: empresas, plano e chaves de API."),
     ("POST", "/conta/empresas", ("Cadastra uma empresa: cnpj, razao, municipio_ibge, regime (simples, mei ou normal), "
                                  "inscricao_municipal e regime_especial (opcionais).")),
-    ("PATCH", "/conta/empresas/{empresa_id}", "Edita inscricao_municipal e regime_especial da empresa."),
+    ("PATCH", "/conta/empresas/{empresa_id}", ("Edita razao, regime (simples, mei ou normal), inscricao_municipal e "
+                                               "regime_especial. Vale para as próximas notas; CNPJ e município não mudam.")),
     ("GET", "/conta/empresas/{empresa_id}/situacao", (
         "O que falta para emitir cada tipo de nota desta empresa: `nfse`, `nfe` e `nfce`, cada um com `pronto`, "
         "`faltando` (nomes dos campos) e `completar` (método e rota que grava o que falta). Chame antes da primeira nota.")),

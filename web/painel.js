@@ -449,12 +449,26 @@ function configurarEmpresa(eid) {
   const se = $("#servico-estado");
   se.textContent = c ? "pronta" : "precisa do certificado";
   se.classList.toggle("ok", !!c); se.classList.toggle("falta", !c);
+  fDados.razao.value = e.razao; fDados.regime.value = e.regime;
+  $("#dados-estado").textContent = REGIMES[e.regime] || e.regime; $("#r-dados").textContent = "";
   fFiscal.inscricao_municipal.value = e.inscricao_municipal || "";
   fFiscal.regime_especial.value = e.regime_especial || "0";
   $("#r-cert").textContent = ""; $("#r-fiscal").textContent = "";
   $("#bloco-cert").open = !c;
 }
-const fCert = $("#f-cert"), fFiscal = $("#f-fiscal");
+const fCert = $("#f-cert"), fFiscal = $("#f-fiscal"), fDados = $("#f-dados");
+fDados.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const e = EU.empresas.find((x) => x.id === selAtual.value);
+  const mudouRegime = e && fDados.regime.value !== e.regime;
+  if (mudouRegime && !confirm(`Trocar o regime de ${REGIMES[e.regime]} para ${REGIMES[fDados.regime.value]}? Vale para as próximas notas.`)) return;
+  try {
+    await api("PATCH", `/conta/empresas/${selAtual.value}`, { razao: fDados.razao.value.trim(), regime: fDados.regime.value });
+    await carregar();
+    if (mudouRegime) { campoSimples(); carregarNfe(selAtual.value); }
+    $("#r-dados").textContent = mudouRegime ? "Salvo. Confira a nota de produto: o regime normal pede a tributação de cada item." : "Salvo.";
+  } catch (err) { $("#r-dados").textContent = err.message; }
+};
 fCert.onsubmit = async (ev) => {
   ev.preventDefault();
   const saida = $("#r-cert"), arquivo = fCert.pfx.files[0], eid = selAtual.value;

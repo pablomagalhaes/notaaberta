@@ -238,7 +238,23 @@
       <h2>Configurar <span id="cad-empresa-nome"></span></h2>
       <p class="dica" id="config-info"></p>
 
-      <details class="bloco-cad" id="bloco-cert"><summary><span class="passo-n">1</span><span class="cad-titulo">Certificado digital A1</span>
+      <details class="bloco-cad" id="bloco-dados"><summary><span class="passo-n">1</span><span class="cad-titulo">Dados da empresa</span>
+        <span class="cad-estado" id="dados-estado"></span></summary>
+        <form id="f-dados" class="grade3">
+          <label class="largo">Razão social <input name="razao" maxlength="150" required></label>
+          <label>Regime tributário
+            <select name="regime">
+              <option value="simples">Simples Nacional (ME/EPP)</option>
+              <option value="mei">MEI</option>
+              <option value="normal">Regime normal (Lucro Presumido ou Real)</option>
+            </select></label>
+          <p class="dica largo3">O regime muda como os impostos saem na nota: vale para as próximas notas, as já emitidas não mudam.
+            Na dúvida, confirme com o contador. CNPJ e município não mudam: para outro CNPJ, adicione outra empresa.</p>
+          <div class="largo3 acoes"><button type="submit" class="secundario">Salvar</button><span class="dica" id="r-dados" role="status"></span></div>
+        </form>
+      </details>
+
+      <details class="bloco-cad" id="bloco-cert"><summary><span class="passo-n">2</span><span class="cad-titulo">Certificado digital A1</span>
         <span class="cad-estado" id="cert-estado"></span></summary>
         <form id="f-cert" class="grade3">
           <p class="dica largo3">Obrigatório para qualquer nota. É o arquivo .pfx (ou .p12) e a senha dele, comprado numa certificadora;
@@ -251,7 +267,7 @@
         </form>
       </details>
 
-      <details class="bloco-cad" id="bloco-servico"><summary><span class="passo-n">2</span><span class="cad-titulo">Nota de serviço (NFS-e)</span>
+      <details class="bloco-cad" id="bloco-servico"><summary><span class="passo-n">3</span><span class="cad-titulo">Nota de serviço (NFS-e)</span>
         <span class="cad-estado" id="servico-estado"></span></summary>
         <form id="f-fiscal" class="grade3">
           <p class="dica largo3">Com o certificado, a nota de serviço já sai. Estes dois campos são opcionais: preencha só se a prefeitura ou o contador pedir.</p>
@@ -272,7 +288,7 @@
         </form>
       </details>
 
-      <details id="nfe-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">3</span><span class="cad-titulo">Nota de produto (NF-e)</span> <span class="cad-estado" id="nfe-cadastro-resumo"></span></summary>
+      <details id="nfe-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">4</span><span class="cad-titulo">Nota de produto (NF-e)</span> <span class="cad-estado" id="nfe-cadastro-resumo"></span></summary>
         <form id="f-nfe-cadastro" class="grade3">
           <p class="dica largo3">Só para quem vende mercadoria. A SEFAZ exige a inscrição estadual e o endereço da empresa; a NFC-e usa estes mesmos dados.</p>
           <label>Inscrição estadual <input name="ie" inputmode="numeric" required></label>
@@ -291,7 +307,7 @@
           <div class="largo3 acoes"><button type="submit" class="secundario">Salvar cadastro</button><span class="dica" id="r-nfe-cadastro"></span></div>
         </form>
       </details>
-      <details id="nfce-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">4</span><span class="cad-titulo">Cupom fiscal (NFC-e)</span> <span class="cad-estado" id="nfce-cadastro-resumo"></span></summary>
+      <details id="nfce-cadastro-caixa" class="bloco-cad"><summary><span class="passo-n">5</span><span class="cad-titulo">Cupom fiscal (NFC-e)</span> <span class="cad-estado" id="nfce-cadastro-resumo"></span></summary>
         <form id="f-nfce-cadastro" class="grade3">
           <p class="dica largo3">Só para quem emite cupom no balcão. Usa a mesma inscrição estadual e o mesmo endereço da NF-e (preencha aquele primeiro). Acrescenta a série
             própria e o <strong>CSC</strong>, o código de segurança que a SEFAZ do seu estado gera no site dela (no RJ, em
