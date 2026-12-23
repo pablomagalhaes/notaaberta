@@ -61,6 +61,7 @@ function empresas(eu) {
 
 async function notas(eid) {
   const { notas: lista } = await api("GET", `/conta/empresas/${eid}/notas`);
+  if ($("#f-emitir").empresa.value !== eid) return;  // a tela já trocou de empresa: resposta atrasada não entra
   $("#notas").innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Tomador</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((n) => `<tr><td>${esc(n.criada.slice(0, 16).replace("T", " "))}</td><td>${esc(n.tomador || "—")}</td><td class="num">${brl(n.valor)}</td>
       <td>${n.producao ? "" : '<span class="etiqueta">teste</span> '}${esc(ESTADOS[n.status] || n.status)}${n.numero_nfse ? ` nº ${esc(n.numero_nfse)}` : ""}${n.status === "emitida" ? ` · <a href="/conta/empresas/${esc(eid)}/notas/${esc(n.id)}/pdf" target="_blank" rel="noopener">PDF</a> · ${EU?.email_ativo ? `<button type="button" class="secundario mini email-nota" data-n="${esc(n.id)}">Enviar por e-mail</button> ` : ""}<button type="button" class="secundario mini cancelar-nota" data-n="${esc(n.id)}" data-num="${esc(n.numero_nfse || "")}">Cancelar</button>` : ""}${["emitida", "recusada", "cancelada"].includes(n.status) ? ` · <button type="button" class="secundario mini repetir-nota" data-n="${esc(n.id)}">Repetir</button>` : ""}${errosHtml(n)}${tributosHtml(n)}</td></tr>`).join("")}
@@ -449,6 +450,7 @@ function configurarEmpresa(eid) {
   const se = $("#servico-estado");
   se.textContent = c ? "pronta" : "precisa do certificado";
   se.classList.toggle("ok", !!c); se.classList.toggle("falta", !c);
+  for (const f of [fDados, fFiscal, fCert]) f.dataset.eid = eid;
   fDados.razao.value = e.razao; fDados.regime.value = e.regime;
   $("#dados-estado").textContent = REGIMES[e.regime] || e.regime; $("#r-dados").textContent = "";
   fFiscal.inscricao_municipal.value = e.inscricao_municipal || "";
@@ -457,21 +459,31 @@ function configurarEmpresa(eid) {
   $("#bloco-cert").open = !c;
 }
 const fCert = $("#f-cert"), fFiscal = $("#f-fiscal"), fDados = $("#f-dados");
+// O formulário só grava na empresa que o preencheu, e só se ela ainda é a escolhida no alto da tela.
+function donoDoForm(f, saida) {
+  if (f.dataset.eid && f.dataset.eid === selAtual.value) return f.dataset.eid;
+  saida.textContent = "A empresa da tela mudou. Confira os dados e salve de novo.";
+  configurarEmpresa(selAtual.value);
+  return null;
+}
 fDados.onsubmit = async (ev) => {
   ev.preventDefault();
-  const e = EU.empresas.find((x) => x.id === selAtual.value);
+  const eid = donoDoForm(fDados, $("#r-dados"));
+  if (!eid) return;
+  const e = EU.empresas.find((x) => x.id === eid);
   const mudouRegime = e && fDados.regime.value !== e.regime;
   if (mudouRegime && !confirm(`Trocar o regime de ${REGIMES[e.regime]} para ${REGIMES[fDados.regime.value]}? Vale para as próximas notas.`)) return;
   try {
-    await api("PATCH", `/conta/empresas/${selAtual.value}`, { razao: fDados.razao.value.trim(), regime: fDados.regime.value });
+    await api("PATCH", `/conta/empresas/${eid}`, { razao: fDados.razao.value.trim(), regime: fDados.regime.value });
     await carregar();
-    if (mudouRegime) { campoSimples(); carregarNfe(selAtual.value); }
+    if (mudouRegime) { campoSimples(); carregarNfe(eid); }
     $("#r-dados").textContent = mudouRegime ? "Salvo. Confira a nota de produto: o regime normal pede a tributação de cada item." : "Salvo.";
   } catch (err) { $("#r-dados").textContent = err.message; }
 };
 fCert.onsubmit = async (ev) => {
   ev.preventDefault();
-  const saida = $("#r-cert"), arquivo = fCert.pfx.files[0], eid = selAtual.value;
+  const saida = $("#r-cert"), arquivo = fCert.pfx.files[0], eid = donoDoForm(fCert, $("#r-cert"));
+  if (!eid) return;
   if (!arquivo || arquivo.size > 64 * 1024) { saida.textContent = "Escolha o arquivo .pfx (até 64 KB)."; return; }
   const bytes = new Uint8Array(await arquivo.arrayBuffer());
   let bin = "";
@@ -483,15 +495,19 @@ fCert.onsubmit = async (ev) => {
 };
 $("#apagar-cert").onclick = async () => {
   if (!confirm("Apagar o certificado desta empresa? Ele some do cofre e as notas param até guardar outro.")) return;
-  try { await api("DELETE", `/conta/empresas/${selAtual.value}/certificado`); carregar(); } catch (err) { $("#r-cert").textContent = err.message; }
+  const eid = donoDoForm(fCert, $("#r-cert"));
+  if (!eid) return;
+  try { await api("DELETE", `/conta/empresas/${eid}/certificado`); carregar(); } catch (err) { $("#r-cert").textContent = err.message; }
 };
 fFiscal.onsubmit = async (ev) => {
   ev.preventDefault();
   try {
-    const r = await api("PATCH", `/conta/empresas/${selAtual.value}`,
+    const eid = donoDoForm(fFiscal, $("#r-fiscal"));
+    if (!eid) return;
+    const r = await api("PATCH", `/conta/empresas/${eid}`,
       { inscricao_municipal: fFiscal.inscricao_municipal.value.trim(), regime_especial: fFiscal.regime_especial.value });
     fFiscal.inscricao_municipal.value = r.inscricao_municipal; $("#r-fiscal").textContent = "Salvo: vale para as próximas notas.";
-    const e = EU.empresas.find((x) => x.id === selAtual.value);
+    const e = EU.empresas.find((x) => x.id === eid);
     if (e) { e.inscricao_municipal = r.inscricao_municipal; e.regime_especial = fFiscal.regime_especial.value; }
   } catch (err) { $("#r-fiscal").textContent = err.message; }
 };
@@ -728,6 +744,8 @@ const fNfce = $("#f-nfce-cadastro");
 async function carregarNfce(eid) {
   let cad;
   try { cad = await api("GET", `/conta/empresas/${eid}/nfce/cadastro`); } catch { return; }
+  if (selNfe.value !== eid) return;
+  fNfce.dataset.eid = eid;
   for (const k of ["serie_teste", "serie_producao", "csc_id_teste", "csc_id_producao"]) fNfce[k].value = cad[k] || "";
   fNfce.proximo_producao.value = ""; fNfce.proximo_producao.placeholder = String(cad.proximo_producao);
   fNfce.csc_teste.value = ""; fNfce.csc_producao.value = "";
@@ -753,7 +771,9 @@ fNfce.onsubmit = async (ev) => {
   }
   // ID sem o código (ou o contrário) só vale se o outro já está guardado: o servidor pede os dois juntos.
   for (const amb of ["teste", "producao"]) if (!d[`csc_${amb}`]) delete d[`csc_id_${amb}`];
-  try { await api("PUT", `/conta/empresas/${selNfe.value}/nfce/cadastro`, d); saida.textContent = "NFC-e salva."; carregarNfce(selNfe.value); statusEmpresas(); }
+  const eid = confereEmpresaDoForm(fNfce, saida);
+  if (!eid) return;
+  try { await api("PUT", `/conta/empresas/${eid}/nfce/cadastro`, d); saida.textContent = "NFC-e salva."; carregarNfce(eid); statusEmpresas(); }
   catch (err) { saida.textContent = err.message; }
 };
 function irCadastroProduto(eid) {
@@ -786,8 +806,27 @@ async function statusEmpresas() {
   }
 }
 
+// Os formulários de cadastro levam a marca da empresa que preencheu (dataset.eid). Ao trocar de empresa eles ficam
+// vazios e travados até a resposta dela chegar; resposta atrasada de outra empresa é descartada; salvar confere a marca.
+// (Bug de 23/12/2026: ao abrir o painel, a resposta da 1ª empresa chegava depois e enchia o formulário da escolhida.)
+function travarCadastro(f, eid) {
+  if (f.dataset.eid === eid) return;
+  delete f.dataset.eid;
+  for (const el of f.elements) { if (el.name && el.type !== "submit" && el.type !== "button") el.value = ""; el.disabled = true; }
+}
+function confereEmpresaDoForm(f, saida) {
+  const eid = f.dataset.eid;
+  if (eid && eid === selAtual.value && eid === selNfe.value) return eid;
+  saida.textContent = "A empresa da tela mudou. Confira os dados da empresa escolhida e salve de novo.";
+  if (selAtual.value) carregarNfe(selAtual.value);
+  return null;
+}
 async function carregarNfe(eid) {
+  travarCadastro(fCad, eid); travarCadastro(fNfce, eid);
   const cad = await api("GET", `/conta/empresas/${eid}/nfe/cadastro`);
+  if (selNfe.value !== eid) return;
+  for (const el of fCad.elements) el.disabled = false;
+  fCad.dataset.eid = eid;
   for (const k of ["ie", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "municipio", "serie_teste", "serie_producao"]) fCad[k].value = cad[k] || "";
   fCad.proximo_producao.placeholder = String(cad.proximo_producao);
   const regimeOk = ["simples", "mei", "normal"].includes(cad.regime);
@@ -816,6 +855,7 @@ async function carregarNfe(eid) {
 async function inutilizacoes(eid) {
   let r;
   try { r = await api("GET", `/conta/empresas/${eid}/nfe/inutilizacoes`); } catch (e) { return; }
+  if (selNfe.value !== eid) return;
   const faixa = (x) => (x.inicio === x.fim ? `nº ${x.inicio}` : `nº ${x.inicio} a ${x.fim}`);
   $("#nfe-pulados").innerHTML = r.numeros_pulados.length
     ? `<p><strong>Números pulados:</strong> ${r.numeros_pulados.map((x) => `<button type="button" class="secundario mini" data-pul='${esc(JSON.stringify(x))}'>${x.producao ? "" : "teste · "}série ${esc(x.serie)} · ${esc(faixa(x))}</button>`).join(" ")}</p>`
@@ -844,6 +884,7 @@ $("#f-inut").onsubmit = async (ev) => {
 
 async function notasNfe(eid) {
   const { notas: lista } = await api("GET", `/conta/empresas/${eid}/nfe`);
+  if (selNfe.value !== eid) return;
   const base = `/conta/empresas/${esc(eid)}/nfe`;
   $("#nfe-notas").innerHTML = lista.length ? `<table><thead><tr><th>Quando</th><th>Destinatário</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((n) => `<tr><td>${esc(n.criada.slice(0, 16).replace("T", " "))}</td><td>${esc(n.destinatario)}</td><td class="num">${brl(n.valor)}</td>
@@ -994,7 +1035,9 @@ fNfe.querySelectorAll('input[name="ambiente"]').forEach((r) => { r.onchange = ma
 fCad.onsubmit = async (ev) => {
   ev.preventDefault();
   const d = Object.fromEntries(["ie", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "municipio", "serie_teste", "serie_producao", "proximo_producao"].map((k) => [k, fCad[k].value.trim()]));
-  try { await api("PUT", `/conta/empresas/${selNfe.value}/nfe/cadastro`, d); $("#r-nfe-cadastro").textContent = "Cadastro salvo."; fCad.proximo_producao.value = ""; carregarNfe(selNfe.value); statusEmpresas(); }
+  const eid = confereEmpresaDoForm(fCad, $("#r-nfe-cadastro"));
+  if (!eid) return;
+  try { await api("PUT", `/conta/empresas/${eid}/nfe/cadastro`, d); $("#r-nfe-cadastro").textContent = "Cadastro salvo."; fCad.proximo_producao.value = ""; carregarNfe(eid); statusEmpresas(); }
   catch (err) { $("#r-nfe-cadastro").textContent = err.message; }
 };
 
