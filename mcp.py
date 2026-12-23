@@ -158,6 +158,9 @@ CONTA_FERRAMENTAS = [
                                               "aliquota_icms, reducao_bc_icms, aliquota_fcp, cst_pis, aliquota_pis, cst_cofins, "
                                               "aliquota_cofins (percentuais, ex. 18)"}},
                                     "frete": {"type": "string"}, "presencial": {"type": "boolean"},
+                                    "consumidor_final": {"type": "boolean", "description": "true = o cliente compra para uso "
+                                                         "próprio (consumidor final, mesmo empresa com IE); false = compra "
+                                                         "para revender. Sem o campo: com IE, revenda; sem IE, consumidor final."},
                                     "forma_pagamento": {"type": "string", "description": "pix (padrão), dinheiro, credito, "
                                                         "debito, boleto, deposito, transferencia, outros, sem_pagamento"},
                                     "pagamentos": {"type": "array", "items": {"type": "object"}},

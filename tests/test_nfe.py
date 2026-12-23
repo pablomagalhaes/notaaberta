@@ -323,3 +323,26 @@ def test_imagem_leva_os_arquivos_que_a_nfe_le_do_disco():
     copia = next(l for l in (Path(__file__).resolve().parents[1] / "Dockerfile").read_text().splitlines()
                  if l.startswith("COPY *.py"))
     assert "sefaz_nfe.json" in copia and "icp-brasil-raizes.pem" in copia
+
+
+@pytest.mark.parametrize("ie, consumidor_final, ind_final, ind_ie", [
+    ("", None, "1", "9"),            # sem IE: consumidor final
+    ("252049640", None, "0", "1"),   # com IE e sem dizer: revenda (como antes)
+    ("252049640", True, "1", "1"),   # empresa com IE comprando para uso próprio
+    ("252049640", False, "0", "1"),  # empresa com IE comprando para revender
+])
+def test_consumidor_final_pode_ser_dito_no_pedido_mesmo_com_ie(ie, consumidor_final, ind_final, ind_ie):
+    dest = nfe.Destinatario("07954480000179", "Cliente SA", END_SC, ie=ie)
+    _, xml = nfe.montar(venda(destinatario=dest, consumidor_final=consumidor_final))
+    r = arvore(xml)
+    assert r.findtext(".//n:ide/n:indFinal", namespaces=N) == ind_final
+    assert r.findtext(".//n:dest/n:indIEDest", namespaces=N) == ind_ie
+
+
+def test_pedido_da_api_com_consumidor_final_true_e_ie_sai_indfinal_1(amb):
+    _cadastrar(amb)
+    SefazFalsa.roteiro = [aut("334")]
+    dest = PEDIDO["destinatario"] | {"ie": "252049640"}
+    n = _emitir(amb, PEDIDO | {"destinatario": dest, "consumidor_final": True})
+    assert n["status"] == "emitida"
+    assert "<indFinal>1</indFinal>" in SefazFalsa.enviadas[-1] and "<indIEDest>1</indIEDest>" in SefazFalsa.enviadas[-1]

@@ -56,7 +56,10 @@ ROTAS = [
     ("GET", "/conta/empresas/{empresa_id}/notas/{nota_id}/xml", "XML da NFS-e autorizada pela Sefin (emitida ou cancelada)."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/cadastro", "Cadastro da empresa para NF-e de produto (IE, endereço)."),
     ("PUT", "/conta/empresas/{empresa_id}/nfe/cadastro", "Grava o cadastro de NF-e."),
-    ("POST", "/conta/empresas/{empresa_id}/nfe", "Emite a NF-e (modelo 55) de produto, Simples Nacional ou MEI."),
+    ("POST", "/conta/empresas/{empresa_id}/nfe", (
+        "Emite a NF-e (modelo 55) de produto. `consumidor_final` (opcional): true quando o cliente compra para uso "
+        "próprio, mesmo sendo empresa com IE (material de consumo, equipamento); false quando compra para revender. "
+        "Sem o campo vale a IE: com IE, revenda (indFinal 0); sem IE, consumidor final (indFinal 1).")),
     ("GET", "/conta/empresas/{empresa_id}/nfe", "Lista as NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/xml", "XML autorizado da NF-e."),
     ("GET", "/conta/empresas/{empresa_id}/nfe/{chave}/pdf", "DANFE em PDF."),

@@ -998,6 +998,11 @@ fCad.onsubmit = async (ev) => {
   catch (err) { $("#r-nfe-cadastro").textContent = err.message; }
 };
 
+// Com IE no destinatário aparece a pergunta "uso próprio ou revenda" (sem IE é sempre consumidor final).
+const mostrarConsumidorFinal = () => { $("#l-consumidor-final").classList.toggle("escondido", !fNfe.ie.value.trim()); };
+fNfe.ie.addEventListener("input", mostrarConsumidorFinal);
+fNfe.ie.addEventListener("change", mostrarConsumidorFinal);
+
 fNfe.onsubmit = async (ev) => {
   ev.preventDefault();
   const f = fNfe, saida = $("#r-nfe"), ambiente = f.ambiente.value;
@@ -1007,7 +1012,9 @@ fNfe.onsubmit = async (ev) => {
   saida.textContent = "Enviando à SEFAZ…";
   try {
     const n = await api("POST", `/conta/empresas/${selNfe.value}/nfe`, { destinatario, itens: itensDoForm(), frete: f.frete.value,
-      forma_pagamento: f.forma_pagamento.value, presencial: f.presencial.checked, informacoes: f.informacoes.value, ambiente, ref: `painel-${Date.now()}` });
+      forma_pagamento: f.forma_pagamento.value, presencial: f.presencial.checked, informacoes: f.informacoes.value, ambiente, ref: `painel-${Date.now()}`,
+      // Só faz diferença com IE: empresa que compra para uso próprio também é consumidor final.
+      consumidor_final: destinatario.ie ? f.consumidor_final.checked : undefined });
     saida.textContent = n.status === "emitida" ? `NF-e autorizada: série ${n.serie} nº ${n.numero}.`
       : n.status === "desconhecida" ? "A SEFAZ não respondeu. Ela aparece na lista assim que confirmar."
       : `${ESTADOS_NFE[n.status] || n.status}: ${n.erros.map((x) => `${x.codigo} ${x.mensagem}`).join("; ")}`;
@@ -1057,6 +1064,7 @@ function preencherCliente(f, d, sobrescrever = true) {
     if (f.municipio) f.municipio.value = d.municipio || "";
     if (f === $("#f-emitir")) $("#end-tomador").open = true;
   }
+  if (f === fNfe) mostrarConsumidorFinal();
 }
 async function aoDocumento(f, campo, saida) {
   const doc = soDigitos(f[campo].value);

@@ -329,6 +329,7 @@ class EmissorNfe:
         pags = p.get("pagamentos") or [{"forma": str(p.get("forma_pagamento") or "pix"), "valor": str(total)}]
         return {"producao": ambiente == "producao", "ambiente": ambiente, "itens": itens, "frete": str(frete),
                 "total": f"{total:.2f}", "pagamentos": pags, "presencial": bool(p.get("presencial")),
+                "consumidor_final": None if p.get("consumidor_final") is None else bool(p.get("consumidor_final")),
                 "natureza": str(p.get("natureza") or "VENDA DE MERCADORIA"), "informacoes": str(p.get("informacoes") or ""),
                 "destinatario": {k: str(dest.get(k) or "") for k in ("documento", "nome", "ie", "email", "cep", "logradouro",
                                                                       "numero", "complemento", "bairro", "municipio_ibge",
@@ -361,6 +362,7 @@ class EmissorNfe:
                                       str(x.get("descricao") or "")) for x in p["pagamentos"]],
             serie=nota["serie"], numero=nota["numero"], producao=p["producao"],
             emitida_em=self.agora() - ATRASO_RELOGIO, frete=Decimal(p["frete"]), presencial=p["presencial"],
+            consumidor_final=p.get("consumidor_final"),
             natureza=p["natureza"], informacoes=p["informacoes"], modelo=self.MODELO)
 
     def _cadastro_emissao(self, usuario_id: str, empresa_id: str, mestra: bytes) -> dict:

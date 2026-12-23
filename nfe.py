@@ -258,6 +258,9 @@ class Venda:
     emitida_em: dt.datetime
     frete: Decimal = Decimal(0)
     presencial: bool = False  # indPres 1 (presencial) ou 2 (internet)
+    # indFinal. None = pela IE: com IE, revenda (0); sem IE, consumidor final (1). Empresa com IE que compra para uso
+    # próprio (material de consumo, ativo) também é consumidor final: True. Quem compra para revender: False.
+    consumidor_final: bool | None = None
     natureza: str = "VENDA DE MERCADORIA"
     informacoes: str = ""
     cnf: str = field(default_factory=lambda: f"{secrets.randbelow(100_000_000):08d}")
@@ -373,7 +376,8 @@ def montar(v: Venda) -> tuple[str, str]:
            _el("idDest", "1" if dentro else "2"), _el("cMunFG", _dig(e.endereco.municipio_ibge)),
            _el("tpImp", "4" if nfce else "1"),
            _el("tpEmis", "1"), _el("cDV", chave[-1]), _el("tpAmb", "1" if v.producao else "2"), _el("finNFe", "1"),
-           _el("indFinal", "0" if contribuinte else "1"), _el("indPres", "1" if v.presencial else "2"),
+           _el("indFinal", "1" if (v.consumidor_final if v.consumidor_final is not None else not contribuinte) else "0"),
+           _el("indPres", "1" if v.presencial else "2"),
            # indIntermed só existe na venda não presencial (regra 435); aqui sempre sem intermediador.
            "" if v.presencial else _el("indIntermed", "0"), _el("procEmi", "0"), _el("verProc", VER_PROC)]
     emit = [_el("CNPJ", _dig(e.cnpj)), _el("xNome", _texto(e.razao, 60)), _opt("xFant", _texto(e.fantasia, 60)),
