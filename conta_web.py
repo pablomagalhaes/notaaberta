@@ -28,6 +28,7 @@ import contas as contas_mod
 from contas import Contas, Erro
 from emissor import Emissor
 from emissor_nfce import EmissorNfce
+from emissor_mdfe import EmissorMdfe
 from emissor_nfe import EmissorNfe
 from webhooks import Webhooks
 
@@ -50,7 +51,7 @@ def rota_de_uso(metodo: str, caminho: str) -> str:
             return "nfse.emitir" if metodo == "POST" else "nfse.listar"
         return {"conferir": "nfse.conferir", "cancelar": "nfse.cancelar", "pdf": "nfse.pdf", "xml": "nfse.xml",
                 "email": "nfse.email"}.get(r[-1], "nfse.outro")
-    if r[0] in ("nfe", "nfce"):
+    if r[0] in ("nfe", "nfce", "mdfe"):
         if len(r) == 1:
             return f"{r[0]}.emitir" if metodo == "POST" else f"{r[0]}.listar"
         return f"{r[0]}." + r[-1]
@@ -103,6 +104,15 @@ def danfce(nfe_proc: str) -> bytes:
     except ImportError:
         raise Erro(503, "danfce_desligado", "o gerador de DANFE NFC-e não está instalado neste servidor; baixe o XML") from None
     return bytes(Danfce(xml=nfe_proc).output())
+
+
+def damdfe(mdfe_proc: str) -> bytes:
+    """DAMDFE (PDF que viaja com a carga) pela BrazilFiscalReport, a partir do mdfeProc autorizado."""
+    try:
+        from brazilfiscalreport.damdfe import Damdfe
+    except ImportError:
+        raise Erro(503, "damdfe_desligado", "o gerador de DAMDFE não está instalado neste servidor; baixe o XML") from None
+    return bytes(Damdfe(xml=mdfe_proc).output())
 
 
 def dacce(proc_evento: str, emitente: dict) -> bytes:
@@ -171,6 +181,7 @@ class Conta:
         self.emissor = emissor or Emissor(contas, producao=self.env.get("NOTA_PRODUCAO") == "1")
         self.emissor_nfe = emissor_nfe or EmissorNfe(contas, producao=self.emissor.producao)
         self.emissor_nfce = emissor_nfce or EmissorNfce(contas, producao=self.emissor.producao)
+        self.emissor_mdfe = EmissorMdfe(contas, self.emissor_nfe, producao=self.emissor.producao)
         self.webhooks = webhooks or Webhooks(contas, env=self.env)
         self.clientes = Clientes(contas)
         self.limite_login = Limite(10, 60)  # por IP: 10 tentativas de senha por minuto
@@ -441,6 +452,8 @@ class Conta:
             return self._nfe(m, u, eid, resto[1:], corpo)
         if resto and resto[0] == "nfce":
             return self._nfe(m, u, eid, resto[1:], corpo, nfce=True)
+        if resto and resto[0] == "mdfe":
+            return self._mdfe(m, u, eid, resto[1:], corpo)
         raise Erro(404, "rota_inexistente", "rota da empresa não existe")
 
     def _situacao(self, u: dict, eid: str) -> dict:
@@ -499,6 +512,31 @@ class Conta:
                                 assunto=assunto, texto=texto, anexos=anexos)
         email_nota.enviar(self.env, msg)
         return Resultado(200, {"enviado": True, "para": para})
+
+    def _mdfe(self, m: str, u: dict, eid: str, resto: list[str], corpo: bytes) -> Resultado:
+        """MDF-e (manifesto de carga): /conta/empresas/<eid>/mdfe[/<id>/encerrar|cancelar|consultar|xml|pdf]."""
+        e = self.emissor_mdfe
+        if resto == [] and m == "GET":
+            return Resultado(200, {"manifestos": e.lista(u["id"], eid)})
+        if resto == [] and m == "POST":
+            r = e.emitir(u["id"], eid, self._json(corpo), mestra=self._mestra())
+            return Resultado(201 if r["status"] == "autorizado" else 202, r)
+        if len(resto) == 2 and resto[1] in ("encerrar", "cancelar", "consultar") and m == "POST":
+            d = self._json(corpo)
+            if resto[1] == "encerrar":
+                r = e.encerrar(u["id"], eid, resto[0], uf=str(d.get("uf") or ""),
+                               municipio_ibge=str(d.get("municipio_ibge") or ""), mestra=self._mestra())
+            elif resto[1] == "cancelar":
+                r = e.cancelar(u["id"], eid, resto[0], justificativa=str(d.get("motivo", "")), mestra=self._mestra())
+            else:
+                r = e.consultar(u["id"], eid, resto[0], mestra=self._mestra())
+            return Resultado(200, r)
+        if len(resto) == 2 and resto[1] in ("xml", "pdf") and m == "GET":
+            chave, xml = e.xml(u["id"], eid, resto[0])
+            if resto[1] == "xml":
+                return Resultado(200, bruto=xml.encode(), tipo="application/xml", arquivo=f"{chave}-mdfe.xml")
+            return Resultado(200, bruto=damdfe(xml), tipo="application/pdf", arquivo=f"{chave}-damdfe.pdf")
+        raise Erro(404, "rota_inexistente", "rota do MDF-e não existe")
 
     def _nfe(self, m: str, u: dict, eid: str, resto: list[str], corpo: bytes, *, nfce: bool = False) -> Resultado:
         """NF-e de produto: /conta/empresas/<eid>/nfe[/cadastro | /<nota>/xml | /<nota>/pdf]. A NFC-e (modelo 65)
