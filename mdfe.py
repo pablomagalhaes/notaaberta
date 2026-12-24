@@ -79,6 +79,16 @@ class Documento:
     cep: str = ""
 
 
+@dataclass(frozen=True)
+class Proprietario:
+    """Dono (ou quem tem a posse) do veículo, quando não é a empresa que emite. O leiaute exige o RNTRC."""
+    documento: str  # CNPJ ou CPF
+    nome: str
+    rntrc: str
+    uf: str = ""
+    ie: str = ""
+
+
 @dataclass
 class Manifesto:
     cnpj: str
@@ -102,6 +112,7 @@ class Manifesto:
     tipo_rodado: str = "05"
     tipo_carroceria: str = "02"
     uf_veiculo: str = ""
+    proprietario: "Proprietario | None" = None  # só quando o veículo não é da empresa que emite
     condutor_nome: str = ""
     condutor_cpf: str = ""
     informacoes: str = ""
@@ -167,8 +178,23 @@ def montar(m: Manifesto) -> tuple[str, str]:
             _el("enderEmit", [_el("xLgr", _texto(end.logradouro, 60)), _el("nro", _texto(end.numero, 60)),
                               _el("xBairro", _texto(end.bairro, 60)), _el("cMun", end.municipio_ibge),
                               _el("xMun", _texto(end.municipio, 60)), _el("CEP", _dig(end.cep)), _el("UF", end.uf)])]
+    dono = ""
+    if m.proprietario:
+        p = m.proprietario
+        doc, rntrc = _dig(p.documento), _dig(p.rntrc)
+        if len(doc) not in (11, 14) or len(_texto(p.nome, 60)) < 2:
+            raise MdfeInvalido("informe o CNPJ ou CPF e o nome do dono do veículo")
+        if len(rntrc) not in (8, 9):
+            raise MdfeInvalido("veículo em nome de terceiro exige o RNTRC (ANTT) do dono, com 8 números")
+        uf_dono = (p.uf or m.endereco.uf).upper()
+        if uf_dono not in CUF:
+            raise MdfeInvalido("UF do dono do veículo inválida")
+        ie = _dig(p.ie)
+        dono = "<prop>" + "".join([
+            _el("CNPJ" if len(doc) == 14 else "CPF", doc), _el("RNTRC", rntrc[-8:]), _el("xNome", _texto(p.nome, 60)),
+            (_el("IE", ie) + _el("UF", uf_dono)) if ie else "", _el("tpProp", "2")]) + "</prop>"
     veiculo = [_el("placa", placa), _opt("RENAVAM", renavam), _el("tara", str(m.tara_kg)),
-               _opt("capKG", str(m.capacidade_kg) if m.capacidade_kg else ""),
+               _opt("capKG", str(m.capacidade_kg) if m.capacidade_kg else ""), dono,
                _el("condutor", [_el("xNome", _texto(m.condutor_nome, 60)), _el("CPF", cpf)]),
                _el("tpRod", m.tipo_rodado), _el("tpCar", m.tipo_carroceria), _el("UF", uf_veiculo)]
     modal = f'<infModal versaoModal="3.00"><rodo><veicTracao>{"".join(veiculo)}</veicTracao></rodo></infModal>'

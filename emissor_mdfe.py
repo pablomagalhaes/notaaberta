@@ -182,7 +182,11 @@ class EmissorMdfe:
         s = pedido.get("saida") if isinstance(pedido.get("saida"), dict) else None
         saida = None if not s else nfe.Endereco("", "", "", str(s.get("municipio_ibge") or ""), str(s.get("municipio") or ""),
                                                 str(s.get("uf") or "").upper(), str(s.get("cep") or ""))
+        d = v.get("proprietario") if isinstance(v.get("proprietario"), dict) else None
+        dono = None if not d else mdfe.Proprietario(str(d.get("documento") or ""), str(d.get("nome") or ""), str(d.get("rntrc") or ""),
+                                                    str(d.get("uf") or ""), str(d.get("ie") or ""))
         manifesto = mdfe.Manifesto(
+            proprietario=dono,
             carregamento=saida,
             cnpj=emp["cnpj"], razao=emp["razao"], ie=cad["ie"], fantasia=cad.get("fantasia", ""),
             endereco=self.nfe._endereco_emitente(emp, cad), serie=serie, numero=numero,

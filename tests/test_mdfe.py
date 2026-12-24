@@ -195,3 +195,13 @@ def test_sai_de_outro_estado():
                                        documentos=[mdfe.Documento(chave_nfe(1), "3301009", "Campos", "RJ", Decimal("10"), "28010000")]))
     assert chave.startswith("33") and "<UFIni>ES</UFIni><UFFim>RJ</UFFim>" in xml and "<xMunCarrega>Vila Velha</xMunCarrega>" in xml
     validar(mdfe.assinar(xml, k, c), "mdfe_v3.00.xsd")
+
+
+def test_veiculo_em_nome_de_outra_empresa():
+    k, c = certificado()
+    dono = mdfe.Proprietario("54.608.650/0001-43", "Empresa Dona do Carro Ltda", "12345678", "RJ")
+    chave, xml = mdfe.montar(manifesto(proprietario=dono))
+    assert "<prop><CNPJ>54608650000143</CNPJ><RNTRC>12345678</RNTRC>" in xml and "<tpProp>2</tpProp></prop><condutor>" in xml
+    validar(mdfe.assinar(xml, k, c), "mdfe_v3.00.xsd")
+    with pytest.raises(mdfe.MdfeInvalido, match="RNTRC"):
+        mdfe.montar(manifesto(proprietario=mdfe.Proprietario("54608650000143", "Dona do Carro", "")))
